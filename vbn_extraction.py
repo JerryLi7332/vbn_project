@@ -11,9 +11,9 @@ VBN (Visual Behavior Neuropixels) 数据提取与本地缓存 pipeline。
 --------------------------------------------------------------------
 使用前必须确认/修改的地方
 --------------------------------------------------------------------
-1. SEAGATE_ROOT（下方 PART 0）：VBN 原始数据所在硬盘的挂载路径。
-   - Mac 上一般是 /Volumes/<硬盘名>，先在 Finder 或终端 `ls /Volumes` 确认实际名字。
-   - CACHE_DIR 下的 "vbn_s3_cache" 文件夹名也需要跟实际下载时用的名字一致。
+1. 服务器路径（下方 PART 0）：CACHE_ROOT 指向 /data2 上的 VBN 只读缓存，
+   OUTPUT_DIR 指向 /data/lishuhua 下的可写输出目录，均已按本服务器配好，
+   一般无需再改。
 2. CONFIG 字典（下方 PART 0）：控制提取哪些 session / 哪些脑区 / 用什么质量阈值。
    - manual_session_ids：留 None 走自动筛选；填一个 session_id 列表则只提取这几个，
      调试或算力有限时用。
@@ -54,11 +54,13 @@ from scipy.stats import spearmanr
 from allensdk.brain_observatory.ecephys.behavior_ecephys_session import (
     BehaviorEcephysSession,
 )
-# 本地这份数据没有 AllenSDK 期望的 manifest 文件，因此不用
-# VisualBehaviorNeuropixelsProjectCache.from_s3_cache()；project_metadata 下的
-# csv 本来就是该 cache 对象背后查询用的原始表，单个 session 也可以直接用
-# BehaviorEcephysSession.from_nwb_path() 打开。下面 PART A 的 LocalVBNCache
-# 把这套逻辑包成跟官方 cache 同名的方法，其余代码不用因此改动。
+# 本地缓存根目录下虽然有官方 manifest 文件
+# (visual-behavior_neuropixels_project_manifest_v0.5.0.json)，但仍不走
+# VisualBehaviorNeuropixelsProjectCache：那个 cache 是为 S3/本地结构化缓存
+# 设计的，会校验整套目录布局，而这里只需要读 project_metadata 下的 csv
+# （它们本来就是该 cache 对象背后查询用的原始表）+ 直接从 nwb 打开 session。
+# 下面 PART A 的 LocalVBNCache 把这套逻辑包成跟官方 cache 同名的方法，
+# 其余代码不用因此改动。
 
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
@@ -70,14 +72,14 @@ warnings.filterwarnings("ignore", category=RuntimeWarning)
 # ============================================================
 
 # ------------------------------------------------------------
-# 【必改】原始数据硬盘挂载路径。其余路径都是在这个根目录下拼接的，
-# 硬盘名字/挂载点跟下面不一样的话，改这一行就够了（终端跑
-# `ls /Volumes` 可以确认实际挂载名）。
+# 服务器路径配置：
+#   CACHE_ROOT —— /data2 上的 VBN 原始数据缓存根（只读，禁止写入）
+#   OUTPUT_DIR —— /data/lishuhua 下的提取结果输出根（可写）
 # ------------------------------------------------------------
-SEAGATE_ROOT = Path("/Volumes/Seagate")  # <-- 硬盘没挂载在这个路径的话，改这里
+CACHE_ROOT = Path("/data2/guozhang/DATA/allen_vbn_cache")
 
-CACHE_DIR = SEAGATE_ROOT / "vbn_s3_cache"   # 原始S3/NWB数据 (只读，不要在这里写东西)
-OUTPUT_DIR = SEAGATE_ROOT / "vbn_output"    # 提取结果 (csv/h5/图都存这里，体积会比较大)
+CACHE_DIR = CACHE_ROOT   # 原始S3/NWB数据 (只读，不要在这里写东西)
+OUTPUT_DIR = Path("/data/lishuhua/vbn_output")  # 提取结果 (csv/h5/图都存这里，体积会比较大)
 SESSION_CACHE_DIR = OUTPUT_DIR / "session_cache"
 
 VERSION_DIR = CACHE_DIR / "visual-behavior-neuropixels-0.5.0"
@@ -123,9 +125,8 @@ CONFIG = dict(
 
 CONFIG["all_structures"] = CONFIG["required_structures"] + CONFIG["optional_structures"]
 
-# 手动模式开关。想精确调试某几个session，取消注释、填上session_id即可：
-# CONFIG["manual_session_ids"] = [1044385384, 1044594870]
-CONFIG["manual_session_ids"] = None
+# 手动模式开关（服务器调试）：只提取这一个 session，跑通后再改回 None 走自动批量
+CONFIG["manual_session_ids"] = [1044385384]
 
 # 断点续跑：重新运行时默认跳过已经成功提取过的session（判断标准是
 # SESSION_CACHE_DIR下是否已有对应的_spikes.h5）。想强制全部重跑改成False。
@@ -142,25 +143,22 @@ CONFIG["lfp_target_structures"] = ["VISp", "VISl", "VISal",
                                             # 脑区的LFP channel，不是全部，
                                             # 否则数据量会非常大
 
-# 提前校验路径，避免硬盘没挂载好时在后面某个随机的文件读取步骤才报错。
-if not SEAGATE_ROOT.exists():
+# 提前校验路径，避免数据盘没挂好时在后面某个随机的文件读取步骤才报错。
+if not CACHE_ROOT.exists():
     raise FileNotFoundError(
-        f"找不到 {SEAGATE_ROOT} —— Seagate硬盘现在插上了吗/挂载好了吗？\n"
-        f"  在终端跑 `ls /Volumes` 看一下实际挂载名是不是叫Seagate，"
-        f"如果不是，把上面 SEAGATE_ROOT 那一行改成实际路径再重新跑。"
+        f"找不到 {CACHE_ROOT} —— /data2 上的 VBN 缓存目录不可达，"
+        f"确认数据盘已挂载、路径属主是 guozhang。"
     )
 if not CACHE_DIR.exists():
     raise FileNotFoundError(
-        f"硬盘挂载好了，但找不到原始数据目录 {CACHE_DIR}。\n"
-        f"  检查一下当初下载VBN数据时 cache_dir 用的文件夹名是不是叫"
-        f"'vbn_s3_cache'，如果不是，把上面 CACHE_DIR 那一行改成实际文件夹名。"
+        f"找不到原始数据目录 {CACHE_DIR}。检查 allen_vbn_cache 这一层目录名是否正确。"
     )
 if not METADATA_DIR.exists() or not RAW_SESSIONS_DIR.exists():
     raise FileNotFoundError(
         f"路径基本对，但下面这两层没找到：\n"
         f"  {METADATA_DIR} (存在: {METADATA_DIR.exists()})\n"
         f"  {RAW_SESSIONS_DIR} (存在: {RAW_SESSIONS_DIR.exists()})\n"
-        f"  重新跑一下 inspect_seagate_data.py 确认实际目录名。"
+        f"  用 ls 确认版本目录名是否还是 visual-behavior-neuropixels-0.5.0。"
     )
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

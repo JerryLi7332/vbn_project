@@ -1,0 +1,6 @@
+# 个人工作笔记
+notes/
+
+# Python 字节码缓存
+__pycache__/
+*.pyc
