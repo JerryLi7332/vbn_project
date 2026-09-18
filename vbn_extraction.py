@@ -125,8 +125,16 @@ CONFIG = dict(
 
 CONFIG["all_structures"] = CONFIG["required_structures"] + CONFIG["optional_structures"]
 
-# 手动模式开关（服务器调试）：只提取这一个 session，跑通后再改回 None 走自动批量
-CONFIG["manual_session_ids"] = [1044385384]
+# 手动模式开关：正式对表用的 Qi 最终 n=14 名单（Familiar 7 + Novel 7，
+# 已核对 14 个全部在元数据表中且本地 nwb 齐全，均为 wt/wt）
+CONFIG["manual_session_ids"] = [
+    # Familiar (7)
+    1119946360, 1099598937, 1065449881, 1055221968,
+    1067588044, 1062755779, 1081090969,
+    # Novel (7)
+    1120251466, 1104297538, 1081431006, 1044594870,
+    1065908084, 1117148442, 1109889304,
+]
 
 # 断点续跑：重新运行时默认跳过已经成功提取过的session（判断标准是
 # SESSION_CACHE_DIR下是否已有对应的_spikes.h5）。想强制全部重跑改成False。
