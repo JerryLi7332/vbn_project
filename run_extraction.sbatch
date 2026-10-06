@@ -6,9 +6,9 @@
 #   mkdir -p /data/lishuhua/vbn_output/logs   # 首次提交前必须执行
 #   sbatch run_extraction.sbatch
 #
-# 当前配置：单 session 调试模式（manual_session_ids=[1044385384]，
-# 在 vbn_extraction.py PART 0 里改）。14 个 session 全量时也用
-# 同一个脚本，不用动这里。
+# 当前配置：自动模式全量提取（本地 wt/wt × VISp，n=36）。
+# 选哪些 session 在 vbn_extraction.py PART 0 的 CONFIG 里改，
+# 本脚本不用动。
 # ============================================================
 #SBATCH --job-name=vbn_extract
 #SBATCH --partition=debug          # 本机唯一分区（单节点"集群"）

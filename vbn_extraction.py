@@ -99,8 +99,10 @@ CONFIG = dict(
     experience_levels=["Familiar", "Novel"], 
     required_structures=["VISp"],          
     optional_structures=["VISl", "VISal", "VISrl", "VISam", "VISpm", "LP", "LGd"],  # 高级视皮层，供跨脑区分析
-    n_sessions_per_group=7,       # 每个类别(Familiar/Novel)凑够这个数就停，
-                                  # 按候选池顺序试，不会处理/下载多余候选
+    n_sessions_per_group=25,      # 每个类别(Familiar/Novel)凑够这个数就停，
+                                  # 按候选池顺序试，不会处理/下载多余候选。
+                                  # 本地候选池每组不到20个(wt/wt、有VISp、已下载、
+                                  # 按mouse_id去重后)，设25=不设限，全都要
     require_local_nwb=True,      # True: 只从硬盘上已下载nwb文件的session里选；
                                   # False: 不管下载状态，纯按元信息选
 
@@ -125,16 +127,20 @@ CONFIG = dict(
 
 CONFIG["all_structures"] = CONFIG["required_structures"] + CONFIG["optional_structures"]
 
-# 手动模式开关：正式对表用的 Qi 最终 n=14 名单（Familiar 7 + Novel 7，
-# 已核对 14 个全部在元数据表中且本地 nwb 齐全，均为 wt/wt）
-CONFIG["manual_session_ids"] = [
-    # Familiar (7)
-    1119946360, 1099598937, 1065449881, 1055221968,
-    1067588044, 1062755779, 1081090969,
-    # Novel (7)
-    1120251466, 1104297538, 1081431006, 1044594870,
-    1065908084, 1117148442, 1109889304,
-]
+# 手动模式开关：n=14 对表阶段的名单留档（如要精确复现 n=14 那轮结果，
+# 取消注释下面这块即可，自动筛选会被整个旁路）。
+# 当前阶段（扩样验证）走自动模式：wt/wt × Familiar/Novel × 有VISp × 本地已下载，
+# 按 mouse_id 去重、组内按 unit_count 从多到少，配额 25/组 > 候选池上限，
+# 实际拿到的是本地全部 wt/wt session（含已提取的 n=14 和冒烟的 1044385384，
+# 它们靠 skip_already_extracted 秒过并计入新 manifest）。
+# CONFIG["manual_session_ids"] = [
+#     # Familiar (7)
+#     1119946360, 1099598937, 1065449881, 1055221968,
+#     1067588044, 1062755779, 1081090969,
+#     # Novel (7)
+#     1120251466, 1104297538, 1081431006, 1044594870,
+#     1065908084, 1117148442, 1109889304,
+# ]
 
 # 断点续跑：重新运行时默认跳过已经成功提取过的session（判断标准是
 # SESSION_CACHE_DIR下是否已有对应的_spikes.h5）。想强制全部重跑改成False。

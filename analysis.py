@@ -2143,23 +2143,49 @@ TRAJ_WINDOW = (-0.02, 0.40)
 BIN_SIZE = 0.01
 MARKER_TIMES = [0.0, 0.02, 0.06, 0.10]
 
-# 由 session_manifest.csv 自动生成（n=14 正式名单，2026-09-18）：
-# mouse_id / experience_level 两列对应 mouse / condition 字段
+# 由 session_manifest.csv 自动生成（n=36：wt/wt × 有VISp × 本地已下载 × mouse_id去重，
+# 2026-10-02，job 44823；含 n=14 全部成员）。mouse_id / experience_level 两列
+# 对应 mouse / condition 字段。重生成方法：读 session_manifest.csv 的
+# ecephys_session_id / mouse_id / experience_level 三列按下述格式打印。
 SESSION_MOUSE_INFO = {
-    1119946360: {"mouse": 578003, "condition": "Familiar"},
-    1099598937: {"mouse": 560962, "condition": "Familiar"},
-    1065449881: {"mouse": 544838, "condition": "Familiar"},
+    # Familiar (17)
+    1044385384: {"mouse": 524761, "condition": "Familiar"},
     1055221968: {"mouse": 533537, "condition": "Familiar"},
-    1067588044: {"mouse": 544836, "condition": "Familiar"},
+    1055240613: {"mouse": 533539, "condition": "Familiar"},
     1062755779: {"mouse": 541234, "condition": "Familiar"},
+    1065449881: {"mouse": 544838, "condition": "Familiar"},
+    1067588044: {"mouse": 544836, "condition": "Familiar"},
+    1081079981: {"mouse": 548720, "condition": "Familiar"},
     1081090969: {"mouse": 548721, "condition": "Familiar"},
-    1120251466: {"mouse": 578003, "condition": "Novel"},
-    1104297538: {"mouse": 560964, "condition": "Novel"},
-    1081431006: {"mouse": 548721, "condition": "Novel"},
+    1099598937: {"mouse": 560962, "condition": "Familiar"},
+    1104052767: {"mouse": 560964, "condition": "Familiar"},
+    1108335514: {"mouse": 571520, "condition": "Familiar"},
+    1116941914: {"mouse": 576323, "condition": "Familiar"},
+    1118324999: {"mouse": 576324, "condition": "Familiar"},
+    1119946360: {"mouse": 578003, "condition": "Familiar"},
+    1128520325: {"mouse": 585326, "condition": "Familiar"},
+    1130113579: {"mouse": 579993, "condition": "Familiar"},
+    1139846596: {"mouse": 585329, "condition": "Familiar"},
+    # Novel (19)
     1044594870: {"mouse": 524761, "condition": "Novel"},
+    1051155866: {"mouse": 524760, "condition": "Novel"},
+    1055403683: {"mouse": 533537, "condition": "Novel"},
+    1055415082: {"mouse": 533539, "condition": "Novel"},
+    1063010385: {"mouse": 541234, "condition": "Novel"},
     1065908084: {"mouse": 544838, "condition": "Novel"},
-    1117148442: {"mouse": 576323, "condition": "Novel"},
+    1067781390: {"mouse": 544836, "condition": "Novel"},
+    1071300149: {"mouse": 548465, "condition": "Novel"},
+    1081429294: {"mouse": 548720, "condition": "Novel"},
+    1081431006: {"mouse": 548721, "condition": "Novel"},
+    1104297538: {"mouse": 560964, "condition": "Novel"},
+    1108528422: {"mouse": 571520, "condition": "Novel"},
     1109889304: {"mouse": 568022, "condition": "Novel"},
+    1117148442: {"mouse": 576323, "condition": "Novel"},
+    1118512505: {"mouse": 576324, "condition": "Novel"},
+    1120251466: {"mouse": 578003, "condition": "Novel"},
+    1128719842: {"mouse": 585326, "condition": "Novel"},
+    1130349290: {"mouse": 579993, "condition": "Novel"},
+    1140102579: {"mouse": 585329, "condition": "Novel"},
 }
 
 
