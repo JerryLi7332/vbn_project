@@ -95,14 +95,16 @@ CONFIG = dict(
     manual_session_ids=None,
 
     # 方式2【自动批量选 —— 现在硬盘装了全量数据，切到这个模式扩大样本量】：
-    genotypes=["wt/wt"],         
+    genotypes=None,               # None = 不筛基因型（wt/wt + Sst-Cre + Vip-Cre 全要，
+                                  # 数据集里只有这三种）。想退回纯 wt/wt 就填 ["wt/wt"]。
+                                  # 注意：Cre 系是为 opto-tagging 准备的转基因鼠，混入后
+                                  # 队列定义改变，分析时建议按 genotype 分层核对
     experience_levels=["Familiar", "Novel"], 
     required_structures=["VISp"],          
     optional_structures=["VISl", "VISal", "VISrl", "VISam", "VISpm", "LP", "LGd"],  # 高级视皮层，供跨脑区分析
-    n_sessions_per_group=25,      # 每个类别(Familiar/Novel)凑够这个数就停，
-                                  # 按候选池顺序试，不会处理/下载多余候选。
-                                  # 本地候选池每组不到20个(wt/wt、有VISp、已下载、
-                                  # 按mouse_id去重后)，设25=不设限，全都要
+    n_sessions_per_group=40,      # 每个(基因型×经验)组凑够这个数就停。
+                                  # 理论池最大的一组也只有30个(Sst-Cre×Familiar)，
+                                  # 设40=不设限，本地候选全都要
     require_local_nwb=True,      # True: 只从硬盘上已下载nwb文件的session里选；
                                   # False: 不管下载状态，纯按元信息选
 

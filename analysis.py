@@ -67,7 +67,6 @@ from sklearn.metrics import accuracy_score
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.decomposition import PCA
 from tqdm import tqdm
-from joblib import Memory
 
 warnings.filterwarnings("ignore")
 
@@ -599,12 +598,15 @@ def make_condition_dependent_figure(session_id, unit_master, random_state=RANDOM
 # structures参数，想扩展到别的脑区，在下面调用时改掉即可。
 # 图按session单独存一张，已存在的直接跳过，不重新算。
 # ============================================================
-for sid in session_manifest["ecephys_session_id"]:
-    save_path = FIGURE_DIR / f"{sid}_VISp_condition_dependent_order.png"
-    if save_path.exists():
-        print(f"  [跳过] {save_path.name} 已存在，跳到下一个session")
-        continue
-    make_condition_dependent_figure(sid, unit_master, structures="VISp")
+# 2026-10-07 起停用（用户决定）：每session一张的spike-order热图不看了，
+# 省时间也省得在figures/里堆97张图。量化结论由下面的Report第2部分
+# (rank-order dissimilarity汇总表)承载。想恢复就把下面这段取消注释。
+# for sid in session_manifest["ecephys_session_id"]:
+#     save_path = FIGURE_DIR / f"{sid}_VISp_condition_dependent_order.png"
+#     if save_path.exists():
+#         print(f"  [跳过] {save_path.name} 已存在，跳到下一个session")
+#         continue
+#     make_condition_dependent_figure(sid, unit_master, structures="VISp")
 
 
 
@@ -1999,10 +2001,12 @@ def _self_check():
 # 直接从本地NWB缓存读取任意结构的unit/spike数据
 # ======================================================================
 
-# 本地磁盘缓存目录：第一次读某个session的原始NWB后，把units/spikes结果存下来，
-# 之后同一个session_id不管跑哪个结构组，都直接读这份缓存，不用重新解析NWB。
-NWB_READ_CACHE_DIR = OUTPUT_DIR / "nwb_read_cache"
-_memory = Memory(str(NWB_READ_CACHE_DIR), verbose=0)
+# NWB 解析结果的缓存策略（2026-10-07 起改为内存缓存）：
+# 原来用 joblib.Memory 把每个session的全量 units/spikes 落盘（nwb_read_cache/），
+# 约 0.9GB/session；扩样到 n=97 后磁盘（/data 仅剩几十GB）吃不消。
+# 现在改成 lru_cache(maxsize=2) 只驻留内存：同一轮运行内重复调用照样命中，
+# 只保留最近2个session（约2-4GB内存），换session时旧缓存自动逐出。
+# 代价：跨轮运行不再复用解析结果，每轮TEST 4都要重新解析一遍NWB。
 
 _SESSION_OBJ_CACHE = {}
 _NWB_IO_CACHE = {}  # 必须保留io对象的引用，否则lazy-loaded的数据集会失效
@@ -2088,11 +2092,11 @@ def inspect_session_structures(session_id):
     return counts
 
 
-@_memory.cache
+@lru_cache(maxsize=2)
 def _load_units_and_spikes_raw(session_id):
     """从原始NWB读取该session**全部**结构的unit表(含structure_acronym)和
-    spike_times字典，读一次全量、缓存到磁盘。后续不管要哪个结构组，都从这份
-    缓存里筛选，不用为每个结构组重新解析NWB。"""
+    spike_times字典。结果驻留内存(lru_cache, 只保留最近2个session)，
+    同一轮运行内不管要哪个结构组都从内存里筛，不重新解析NWB。"""
     nwbfile = _get_ecephys_session(session_id)
     units_df = nwbfile.units.to_dataframe()
     units_df, _ = _resolve_structure_column(units_df, nwbfile)
@@ -2143,12 +2147,43 @@ TRAJ_WINDOW = (-0.02, 0.40)
 BIN_SIZE = 0.01
 MARKER_TIMES = [0.0, 0.02, 0.06, 0.10]
 
-# 由 session_manifest.csv 自动生成（n=36：wt/wt × 有VISp × 本地已下载 × mouse_id去重，
-# 2026-10-02，job 44823；含 n=14 全部成员）。mouse_id / experience_level 两列
-# 对应 mouse / condition 字段。重生成方法：读 session_manifest.csv 的
+# 由 session_manifest.csv 自动生成（n=97：全基因型 wt/wt+Sst-Cre+Vip-Cre × 有VISp
+# × 本地已下载 × mouse_id去重，2026-10-07，job 44895）。mouse_id / experience_level
+# 两列对应 mouse / condition 字段。重生成方法：读 session_manifest.csv 的
 # ecephys_session_id / mouse_id / experience_level 三列按下述格式打印。
 SESSION_MOUSE_INFO = {
-    # Familiar (17)
+    # Familiar (48)
+    1047969464: {"mouse": 509808, "condition": "Familiar"},
+    1047977240: {"mouse": 524925, "condition": "Familiar"},
+    1053718935: {"mouse": 527749, "condition": "Familiar"},
+    1064400234: {"mouse": 544456, "condition": "Familiar"},
+    1065437523: {"mouse": 544358, "condition": "Familiar"},
+    1086200042: {"mouse": 554013, "condition": "Familiar"},
+    1087720624: {"mouse": 556014, "condition": "Familiar"},
+    1089296550: {"mouse": 556016, "condition": "Familiar"},
+    1093638203: {"mouse": 560356, "condition": "Familiar"},
+    1095138995: {"mouse": 558306, "condition": "Familiar"},
+    1098119201: {"mouse": 563323, "condition": "Familiar"},
+    1105543760: {"mouse": 567286, "condition": "Familiar"},
+    1108334384: {"mouse": 570301, "condition": "Familiar"},
+    1112302803: {"mouse": 572846, "condition": "Familiar"},
+    1115077618: {"mouse": 570299, "condition": "Familiar"},
+    1115086689: {"mouse": 574078, "condition": "Familiar"},
+    1118327332: {"mouse": 574082, "condition": "Familiar"},
+    1121406444: {"mouse": 574081, "condition": "Familiar"},
+    1124507277: {"mouse": 577287, "condition": "Familiar"},
+    1125937457: {"mouse": 578257, "condition": "Familiar"},
+    1049273528: {"mouse": 521466, "condition": "Familiar"},
+    1052342277: {"mouse": 530862, "condition": "Familiar"},
+    1053709239: {"mouse": 532246, "condition": "Familiar"},
+    1064415305: {"mouse": 536480, "condition": "Familiar"},
+    1090800639: {"mouse": 555304, "condition": "Familiar"},
+    1090803859: {"mouse": 553960, "condition": "Familiar"},
+    1092283837: {"mouse": 560771, "condition": "Familiar"},
+    1093642839: {"mouse": 553253, "condition": "Familiar"},
+    1096620314: {"mouse": 560770, "condition": "Familiar"},
+    1111013640: {"mouse": 568963, "condition": "Familiar"},
+    1152632711: {"mouse": 599294, "condition": "Familiar"},
     1044385384: {"mouse": 524761, "condition": "Familiar"},
     1055221968: {"mouse": 533537, "condition": "Familiar"},
     1055240613: {"mouse": 533539, "condition": "Familiar"},
@@ -2166,7 +2201,37 @@ SESSION_MOUSE_INFO = {
     1128520325: {"mouse": 585326, "condition": "Familiar"},
     1130113579: {"mouse": 579993, "condition": "Familiar"},
     1139846596: {"mouse": 585329, "condition": "Familiar"},
-    # Novel (19)
+    # Novel (49)
+    1048189115: {"mouse": 509808, "condition": "Novel"},
+    1048196054: {"mouse": 524925, "condition": "Novel"},
+    1053941483: {"mouse": 527749, "condition": "Novel"},
+    1064644573: {"mouse": 544456, "condition": "Novel"},
+    1065905010: {"mouse": 544358, "condition": "Novel"},
+    1086410738: {"mouse": 554013, "condition": "Novel"},
+    1087992708: {"mouse": 556014, "condition": "Novel"},
+    1093867806: {"mouse": 560356, "condition": "Novel"},
+    1095340643: {"mouse": 558306, "condition": "Novel"},
+    1105798776: {"mouse": 567286, "condition": "Novel"},
+    1108531612: {"mouse": 570301, "condition": "Novel"},
+    1112515874: {"mouse": 572846, "condition": "Novel"},
+    1115356973: {"mouse": 570299, "condition": "Novel"},
+    1115368723: {"mouse": 574078, "condition": "Novel"},
+    1118508667: {"mouse": 574082, "condition": "Novel"},
+    1121607504: {"mouse": 574081, "condition": "Novel"},
+    1122903357: {"mouse": 570302, "condition": "Novel"},
+    1124285719: {"mouse": 577287, "condition": "Novel"},
+    1125713722: {"mouse": 578257, "condition": "Novel"},
+    1049514117: {"mouse": 521466, "condition": "Novel"},
+    1052533639: {"mouse": 530862, "condition": "Novel"},
+    1053925378: {"mouse": 532246, "condition": "Novel"},
+    1064639378: {"mouse": 536480, "condition": "Novel"},
+    1091039376: {"mouse": 553960, "condition": "Novel"},
+    1091039902: {"mouse": 555304, "condition": "Novel"},
+    1092466205: {"mouse": 560771, "condition": "Novel"},
+    1093864136: {"mouse": 553253, "condition": "Novel"},
+    1096935816: {"mouse": 560770, "condition": "Novel"},
+    1111216934: {"mouse": 568963, "condition": "Novel"},
+    1152811536: {"mouse": 599294, "condition": "Novel"},
     1044594870: {"mouse": 524761, "condition": "Novel"},
     1051155866: {"mouse": 524760, "condition": "Novel"},
     1055403683: {"mouse": 533537, "condition": "Novel"},
@@ -2535,14 +2600,29 @@ def run_visualization_single_session(session_id, structures, structure_label, ve
 
 def run_visualization_all_sessions(structure_groups=("cortex", "thalamus", "hippocampus"),
                                     sessions=SESSIONS, verbose=True):
-    for structure_label in structure_groups:
-        structures = STRUCTURE_GROUPS[structure_label]
-        for session_id in sessions:
+    # 2026-10-07 循环顺序改为 session 外层、结构组内层：
+    # NWB解析结果现在只驻留内存(lru_cache, maxsize=2)，必须先把一个session的
+    # 所有结构组全部算完再换下一个，否则缓存颠簸会导致每个session被重复解析多次。
+    # 距离曲线的跨session汇总因此推迟到所有session算完后，按结构组分别出图。
+    distance_results = {label: {} for label in structure_groups}
+    for session_id in sessions:
+        for structure_label in structure_groups:
+            structures = STRUCTURE_GROUPS[structure_label]
             if verbose:
                 print(f"[Trajectory & heatmap][{structure_label}] session {session_id}")
             run_visualization_single_session(session_id, structures, structure_label, verbose=verbose)
+            if verbose:
+                print(f"[Distance-from-origin][{structure_label}] session {session_id}")
+            distance_results[structure_label][session_id] = compute_session_distance_curves(
+                session_id, structures, verbose=verbose)
 
-        run_distance_curve_analysis(structures, structure_label, sessions, verbose=verbose)
+    for structure_label in structure_groups:
+        fig_dir = OUTPUT_DIR / "trajectory_and_heatmap_figures" / structure_label
+        fig_dir.mkdir(parents=True, exist_ok=True)
+        save_path = fig_dir / "distance_from_origin_curves.png"
+        plot_distance_from_origin_curves(distance_results[structure_label], structure_label, save_path)
+        if verbose:
+            print(f"  -> 距离曲线汇总图已保存: {save_path}")
 
 
 # ============================================================
@@ -2569,18 +2649,20 @@ if __name__ == "__main__":
         print(f"  -> saved to {out_path}")
 
     # ---- TEST 2: change vs no-change的残差效应对比 ----
-    print("\n" + "#" * 70)
-    print("# RUNNING TEST 2: change vs no-change flashes, within session")
-    print("#" * 70)
-    test2_summary = run_test2_all_sessions()
-    print("\n" + test2_summary["per_session"].to_string())
-    print(f"\nmedian(change - nochange residual effect) = "
-          f"{test2_summary['median_change_minus_nochange']:.4f}")
-    print(f"Wilcoxon p = {test2_summary['wilcoxon_p']}, "
-          f"n_sessions = {test2_summary['n_sessions_usable']}")
-    out_path = OUTPUT_DIR / "test2_change_vs_nochange.csv"
-    test2_summary["per_session"].to_csv(out_path, index=False)
-    print(f"  -> saved to {out_path}")
+    # 2026-10-07 起停用（由lishuhua决定）：TEST 2 是 TEST 1 的分组对照补充，
+    # 发现5的主结论由 TEST 1 承载。砍掉省约1.5h(n=97)。想恢复取消注释即可。
+    # print("\n" + "#" * 70)
+    # print("# RUNNING TEST 2: change vs no-change flashes, within session")
+    # print("#" * 70)
+    # test2_summary = run_test2_all_sessions()
+    # print("\n" + test2_summary["per_session"].to_string())
+    # print(f"\nmedian(change - nochange residual effect) = "
+    #       f"{test2_summary['median_change_minus_nochange']:.4f}")
+    # print(f"Wilcoxon p = {test2_summary['wilcoxon_p']}, "
+    #       f"n_sessions = {test2_summary['n_sessions_usable']}")
+    # out_path = OUTPUT_DIR / "test2_change_vs_nochange.csv"
+    # test2_summary["per_session"].to_csv(out_path, index=False)
+    # print(f"  -> saved to {out_path}")
 
     # ---- TEST 3: 正交子空间可视化 ----
     print("\n" + "#" * 70)
