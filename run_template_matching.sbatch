@@ -1,0 +1,42 @@
+#!/bin/bash
+# ============================================================
+# run_template_matching.sbatch —— 模板匹配（方案 A）全队列版 Slurm 提交脚本
+#
+# 用法：
+#   sbatch run_template_matching.sbatch
+# 日志：/data/lishuhua/vbn_output/logs/template_matching_%j.{out,err}
+# 规模：97 个 session（全基因型），每 session 100 次 null 平移
+#   + 觉醒控制（安静50%窗口）+ matched-N 对照（20 单元 × 3 次抽样）。
+#   单 session 约 30-60s，全程预计 1.5-2.5 小时。
+# ============================================================
+#SBATCH --job-name=vbn_tm_full
+#SBATCH --partition=debug          # 本机唯一分区（单节点"集群"）
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=4          # 计算以 numpy 向量操作为主，4 核足够
+#SBATCH --mem=16G                  # 单 session 缓存（spikes/trials）进内存，余量充足
+#SBATCH --time=04:00:00
+#SBATCH --output=/data/lishuhua/vbn_output/logs/template_matching_%j.out
+#SBATCH --error=/data/lishuhua/vbn_output/logs/template_matching_%j.err
+
+echo "=== job $SLURM_JOB_ID started at $(date) on $(hostname) ==="
+cd /home/lishuhua/vbn_project || exit 1
+
+# conda 在批处理模式下不读 .bashrc，必须显式 source
+source "$HOME/miniconda3/etc/profile.d/conda.sh" || exit 1
+conda activate vbn || exit 1
+
+export MPLBACKEND=Agg
+export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
+
+python --version
+
+echo "=== template matching pilot started at $(date) ==="
+python template_matching.py
+status=$?
+echo "=== template matching pilot finished at $(date), exit code: $status ==="
+
+# 产出清点
+ls -la /data/lishuhua/vbn_output/template_matching_figures/ 2>&1
+
+exit $status
