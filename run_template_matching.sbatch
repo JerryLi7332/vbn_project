@@ -6,10 +6,11 @@
 #   sbatch run_template_matching.sbatch
 # 日志：/data/lishuhua/vbn_output/logs/template_matching_%j.{out,err}
 # 规模：97 个 session（全基因型），每 session 100 次 null 平移
-#   + 觉醒控制（安静50%窗口）+ matched-N 对照（20 单元 × 3 次抽样）。
-#   单 session 约 30-60s，全程预计 1.5-2.5 小时。
+#   + 觉醒控制（安静50%窗口）+ matched-N 对照（20 单元 × 10 次抽样 × 100 nulls）
+#   + 假模板阴性对照（随机方向模板，共享同批平移）。
+#   单 session 约 1-2 分钟，全程预计 2-3.5 小时。
 # ============================================================
-#SBATCH --job-name=vbn_tm_full
+#SBATCH --job-name=vbn_tm_content
 #SBATCH --partition=debug          # 本机唯一分区（单节点"集群"）
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
@@ -31,10 +32,10 @@ export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 
 python --version
 
-echo "=== template matching pilot started at $(date) ==="
+echo "=== template matching full-cohort started at $(date) ==="
 python template_matching.py
 status=$?
-echo "=== template matching pilot finished at $(date), exit code: $status ==="
+echo "=== template matching full-cohort finished at $(date), exit code: $status ==="
 
 # 产出清点
 ls -la /data/lishuhua/vbn_output/template_matching_figures/ 2>&1

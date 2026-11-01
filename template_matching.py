@@ -418,9 +418,9 @@ def plot_pilot_summary(df, save_path=None):
 # 单组效应是否>0 用 Wilcoxon 符号秩。
 
 N_MATCH = 20                # matched-N 对照：每 session 抽多少个神经元
-N_MATCH_REPEATS = 3         # 重复抽样次数（结果取平均）
-MATCH_NULL_SHIFTS = 20      # matched 对照每次抽样的 null 次数
-                            # （单元子集维度小、计算便宜，但重复多，够用即可）
+N_MATCH_REPEATS = 10        # 重复抽样次数（结果取平均）
+MATCH_NULL_SHIFTS = 100     # matched 对照每次抽样的 null 次数
+                            # （单元子集维度小、计算便宜；加密到 100 使 p 分辨率达 0.01）
 
 from scipy import stats as _stats
 
@@ -488,8 +488,10 @@ def analyze_session_full(session_id, n_null_shifts=N_NULL_SHIFTS, verbose=True):
 
     rng = np.random.default_rng(RANDOM_STATE)
     sims_real = cosine_sim_to_templates(vectors, templates)
+    # 平移矩阵只生成一次，真模板/假模板的 null 共用同一批平移（配对比较更干净）
+    shifts = list(circular_shift_null(binned, n_null_shifts, rng))
     null_sims = [cosine_sim_to_templates(sliding_window_vectors(sh, win_bins), templates)
-                 for sh in circular_shift_null(binned, n_null_shifts, rng)]
+                 for sh in shifts]
 
     # ---- 主效应（全部灰屏窗口）----
     m, nm, p, eff = _effect_from_sims(sims_real, null_sims)
@@ -524,15 +526,37 @@ def analyze_session_full(session_id, n_null_shifts=N_NULL_SHIFTS, verbose=True):
     else:
         row["matched_effect_size"] = np.nan
 
+    # ---- 假模板阴性对照：随机方向"模板"不应有效应 ----
+    # 用与真模板同维度、同数量的随机单位向量当模板。若真效应来自
+    # "灰屏活动重回诱发模式"的特异性结构，假模板效应应≈0、p 应均匀分布；
+    # 若假模板也"显著"，说明效应只是高维空间里任何向量都能匹配上的假象。
+    fake_templates = rng.normal(size=templates.shape)
+    fake_templates /= np.linalg.norm(fake_templates, axis=0, keepdims=True)
+    fake_sims_real = cosine_sim_to_templates(vectors, fake_templates)
+    fake_null_sims = [cosine_sim_to_templates(sliding_window_vectors(sh, win_bins),
+                                              fake_templates)
+                      for sh in shifts]
+    m, nm, p, eff = _effect_from_sims(fake_sims_real, fake_null_sims)
+    row.update(fake_real_median=m, fake_null_median=nm,
+               fake_p=p, fake_effect_size=eff)
+
     if verbose:
         print(f"[{session_id}] n={len(unit_ids)}: effect={row['effect_size']:+.4f} "
               f"(p={row['p_empirical']:.3f}), quiet={row.get('quiet_effect_size', np.nan):+.4f}, "
-              f"matched={row['matched_effect_size']:+.4f}")
+              f"matched={row['matched_effect_size']:+.4f}, "
+              f"fake={row['fake_effect_size']:+.4f} (p={row['fake_p']:.3f})")
     return row
+
+
+def _run_tag():
+    """产物时间戳标签：每次运行的输出文件名都带 tag，杜绝互相覆盖。"""
+    from datetime import datetime
+    return datetime.now().strftime("%Y%m%d_%H%M")
 
 
 def run_full_cohort(n_null_shifts=N_NULL_SHIFTS):
     """对 manifest 里全部 session 跑全队列版分析，产出汇总 csv + 统计 + 四联图。"""
+    tag = _run_tag()
     manifest = pd.read_csv(OUTPUT_DIR / "session_manifest.csv")
     manifest["gt"] = manifest["genotype"].map(
         lambda g: "wt" if g == "wt/wt" else ("Sst" if "Sst" in g else "Vip"))
@@ -546,13 +570,13 @@ def run_full_cohort(n_null_shifts=N_NULL_SHIFTS):
         rows.append(row)
 
     df = pd.DataFrame(rows)
-    out_csv = FIG_DIR / "full_summary.csv"
+    out_csv = FIG_DIR / f"full_summary_{tag}.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out_csv, index=False)
     print(f"\n全队列汇总已保存: {out_csv}")
 
     _print_full_stats(df)
-    plot_full_summary(df)
+    plot_full_summary(df, save_path=FIG_DIR / f"full_summary_{tag}.png")
     return df
 
 
@@ -563,7 +587,8 @@ def _print_full_stats(df):
     print("=" * 60)
     for col, label in [("effect_size", "主效应(全部窗口)"),
                        ("quiet_effect_size", "觉醒控制后"),
-                       ("matched_effect_size", "matched-N 对照")]:
+                       ("matched_effect_size", "matched-N 对照"),
+                       ("fake_effect_size", "假模板阴性对照(应≈0)")]:
         print(f"\n--- {label} [{col}] ---")
         valid = df.dropna(subset=[col])
         for cond in ["Familiar", "Novel"]:
@@ -587,6 +612,15 @@ def _print_full_stats(df):
     valid2 = df.dropna(subset=["quiet_effect_size"])
     rho, p = _stats.spearmanr(valid2["effect_size"], valid2["quiet_effect_size"])
     print(f"觉醒控制前后效应量一致性: Spearman rho={rho:+.3f}, p={p:.4f}")
+
+    # 阴性对照判读：假模板"显著"的 session 比例应≈null 名义水平（~5%），
+    # 且真效应应显著大于假效应（配对 Wilcoxon）
+    valid3 = df.dropna(subset=["fake_effect_size", "fake_p"])
+    frac_fake_sig = (valid3["fake_p"] < 0.05).mean()
+    w = _stats.wilcoxon(valid3["effect_size"] - valid3["fake_effect_size"])
+    print(f"\n假模板对照: p<0.05 的 session 比例 = {frac_fake_sig:.2f}（应≈0.05）")
+    print(f"真效应 - 假效应 配对 Wilcoxon: p={w.pvalue:.4f}"
+          f"  （显著 = 效应是对真诱发模板的特异性偏向）")
 
 
 def plot_full_summary(df, save_path=None):
@@ -642,6 +676,155 @@ def plot_full_summary(df, save_path=None):
 
 
 # ============================================================
+# 内容分析（方案 A 第二步）：灰屏活动"偏向哪张图"
+# ============================================================
+# 上一阶段回答"灰屏活动离最近的模板有多近"（强度问题），结论是：
+# 效应真实存在但不随经验变化。这一阶段换因变量：把每个窗口匹配到
+# 具体某张图的模板上，问"偏向的【内容】是否有结构"——
+#   1. 8 张图的偏向效应是否均匀？（dispersion 检验：某些图是否被
+#      显著更多地"重访"）
+#   2. 若 Familiar 的 8 张图是共享的训练图集，跨 session 看哪几张图
+#      被重访得最多，是否仍有结构——这是"经验无关"负结果之后，
+#      检验"内容层面是否藏着经验效应"的入口。
+#
+# 统计纪律（承袭上一阶段的方法论发现）：滑窗自相关使 per-session
+# 经验 p 反保守，所以 per-session p_content 仅供参考，正式统计一律
+# 用组水平 Wilcoxon（效应量中位数 vs 0，session 为统计单位）。
+
+def analyze_session_content(session_id, n_null_shifts=N_NULL_SHIFTS, verbose=True):
+    """单 session 的内容分析。
+
+    返回 (row, per_image_rows)：
+      row: session 级指标——content_dispersion（8 图偏向效应的离散度
+           超出 null 基线多少）与参考性经验 p；
+      per_image_rows: 每张图一行（image_name, 出现次数, 偏向效应）。
+    """
+    cache = load_session_cache(session_id)
+    spike_times, trials, epochs = cache["spike_times"], cache["trials"], cache["epochs"]
+
+    unit_master = pd.read_csv(OUTPUT_DIR / "unit_master_table.csv", index_col="unit_id")
+    sess_units = unit_master[
+        (unit_master["ecephys_session_id"] == session_id)
+        & (unit_master["structure_acronym"] == STRUCTURE)
+    ]
+    unit_ids = [u for u in sess_units.index.tolist() if u in spike_times]
+
+    row = dict(session_id=session_id, n_units=len(unit_ids))
+    if len(unit_ids) < 10:
+        if verbose:
+            print(f"[{session_id}] VISp 神经元不足({len(unit_ids)})，跳过")
+        row.update(content_dispersion=np.nan, p_content=np.nan)
+        return row, []
+
+    templates, image_names = build_evoked_templates(spike_times, unit_ids, trials)
+    spont = get_spontaneous_windows(epochs)
+    seg = spont.sort_values("duration", ascending=False).iloc[0]
+    start, end = seg["start_time"], seg["end_time"]
+    win_bins = int(round(WINDOW_SIZE / WINDOW_STEP))
+    binned, _ = bin_spontaneous_activity(spike_times, unit_ids, start, end)
+    vectors = sliding_window_vectors(binned, win_bins)
+
+    rng = np.random.default_rng(RANDOM_STATE)
+    sims_real = cosine_sim_to_templates(vectors, templates)
+    null_sims = [cosine_sim_to_templates(sliding_window_vectors(sh, win_bins), templates)
+                 for sh in circular_shift_null(binned, n_null_shifts, rng)]
+
+    # 每张图的偏向效应 = 该图相似度的真实中位数 − null 中位数均值
+    real_med = np.median(sims_real, axis=0)                            # (8,)
+    null_med = np.array([np.median(s, axis=0) for s in null_sims])     # (n_shifts, 8)
+    effect_profile = real_med - null_med.mean(axis=0)                  # (8,)
+
+    # 内容结构 = 8 图效应的离散度（std）。null 基线：把每次平移当作
+    # "伪真实"，算它的中位数剖面相对其余平移均值的离散度——
+    # 若真实离散度显著超过这批伪离散度，说明某些图被特异性重访。
+    dispersion_real = float(effect_profile.std())
+    null_disps = np.array([
+        (null_med[i] - np.delete(null_med, i, axis=0).mean(axis=0)).std()
+        for i in range(len(null_sims))
+    ])
+    content_effect = float(dispersion_real - null_disps.mean())
+    p_content = float((np.sum(null_disps >= dispersion_real) + 1) / (len(null_disps) + 1))
+    row.update(content_dispersion=content_effect, p_content=p_content,
+               dispersion_real=dispersion_real,
+               dispersion_null_mean=float(null_disps.mean()))
+
+    # 每张图的出现次数（用于检验"重访多的是不是见得多的图"）
+    freq = trials[trials["image_name"].isin(image_names)]["image_name"].value_counts()
+    per_image_rows = []
+    for j, name in enumerate(image_names):
+        per_image_rows.append(dict(session_id=session_id, image_name=name,
+                                   image_index=j, freq=int(freq.get(name, 0)),
+                                   bias_effect=float(effect_profile[j])))
+
+    if verbose:
+        print(f"[{session_id}] n={len(unit_ids)}: content={content_effect:+.4f} "
+              f"(p={p_content:.3f}, 仅供参考)")
+    return row, per_image_rows
+
+
+def run_content_cohort(n_null_shifts=N_NULL_SHIFTS):
+    """全队列内容分析：session 级汇总 csv + 图级长表 csv + 统计打印。"""
+    tag = _run_tag()
+    manifest = pd.read_csv(OUTPUT_DIR / "session_manifest.csv")
+
+    rows, img_rows = [], []
+    for _, r in manifest.iterrows():
+        sid = r["ecephys_session_id"]
+        row, per_img = analyze_session_content(sid, n_null_shifts=n_null_shifts)
+        row["experience_level"] = r["experience_level"]
+        for d in per_img:
+            d["experience_level"] = r["experience_level"]
+        rows.append(row)
+        img_rows.extend(per_img)
+
+    df = pd.DataFrame(rows)
+    df_img = pd.DataFrame(img_rows)
+    out_csv = FIG_DIR / f"content_summary_{tag}.csv"
+    out_img_csv = FIG_DIR / f"content_per_image_{tag}.csv"
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out_csv, index=False)
+    df_img.to_csv(out_img_csv, index=False)
+    print(f"\nsession 级汇总: {out_csv}\n图级长表: {out_img_csv}")
+
+    _print_content_stats(df, df_img)
+    return df, df_img
+
+
+def _print_content_stats(df, df_img):
+    """内容分析的组水平统计（session 为统计单位，与主分析同一纪律）。"""
+    print("\n" + "=" * 60)
+    print("内容分析统计：灰屏偏向的【内容结构】是否存在")
+    print("=" * 60)
+    valid = df.dropna(subset=["content_dispersion"])
+    for cond in ["Familiar", "Novel"]:
+        sub = valid[valid["experience_level"] == cond]["content_dispersion"]
+        if len(sub) >= 5:
+            w = _stats.wilcoxon(sub)
+            print(f"  {cond:9s}: 离散度效应中位 {sub.median():+.4f} (n={len(sub)}), "
+                  f"Wilcoxon vs 0: p={w.pvalue:.4f}")
+    fam = valid[valid["experience_level"] == "Familiar"]["content_dispersion"]
+    nov = valid[valid["experience_level"] == "Novel"]["content_dispersion"]
+    if len(fam) >= 5 and len(nov) >= 5:
+        u = _stats.mannwhitneyu(fam, nov)
+        print(f"  Fam vs Nov: MWU p={u.pvalue:.4f}")
+
+    # Familiar 共享训练图集：跨 session 看每张图平均被偏向多少
+    fam_img = df_img[df_img["experience_level"] == "Familiar"]
+    if not fam_img.empty:
+        print("\nFamiliar 各图平均偏向效应（跨 session 均值±SEM，按均值排序）:")
+        g = fam_img.groupby("image_name")["bias_effect"]
+        table = pd.DataFrame({"mean": g.mean(), "sem": g.sem(), "n": g.size()})
+        print(table.sort_values("mean", ascending=False).to_string(
+            float_format=lambda x: f"{x:+.4f}" if abs(x) < 1 else f"{x:.0f}"))
+        # 图间差异是否显著（Kruskal，session 内为重复测量，此处作探索性参考）
+        piv = fam_img.pivot_table(index="session_id", columns="image_name",
+                                  values="bias_effect")
+        if piv.shape[1] >= 3:
+            kw = _stats.kruskal(*[piv[c].dropna() for c in piv.columns])
+            print(f"  图间差异 Kruskal-Wallis: p={kw.pvalue:.4f}（探索性）")
+
+
+# ============================================================
 # 入口
 # ============================================================
 
@@ -654,5 +837,8 @@ if __name__ == "__main__":
     # df = run_pilot()
     # plot_pilot_summary(df)
 
-    # 全队列正式版（97 session，含觉醒控制 + matched-N 对照）：
-    df = run_full_cohort()
+    # 全队列强度版（已完成：job 45023，双重对照确认效应真实、经验无关）：
+    # df = run_full_cohort()
+
+    # 全队列内容版：灰屏偏向"哪张图"是否有结构：
+    df, df_img = run_content_cohort()
