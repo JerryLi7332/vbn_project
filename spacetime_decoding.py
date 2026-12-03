@@ -69,7 +69,7 @@ WINDOW = 0.020              # 20ms 解码窗
 WINDOW_STEP = 0.010         # 10ms 步长
 T_MAX = 0.250               # 覆盖到刺激后 250ms
 
-N_MATCH = 20                # matched-N：每脑区抽 20 个神经元
+N_MATCH = int(os.environ.get("SPACETIME_NMATCH", 20))  # matched-N：每脑区抽样神经元数（默认20）
 N_MATCH_REPEATS = int(os.environ.get("SPACETIME_REPEATS", 10))   # 重复抽样次数
 
 N_NULL_SHUFFLES = int(os.environ.get("SPACETIME_NULLS", 20))  # 标签打乱次数 → 95% 分位阈值
@@ -104,10 +104,16 @@ def load_filtered_trials(cache):
     return trials
 
 
+# 合并脑区组（pool50 实验用）：丘脑总体 / 海马总体
+REGION_GROUPS = {"THAL": ["LGd", "LP"],
+                 "HPC": ["CA1", "CA3", "DG"]}
+
+
 def get_region_units(session_id, structure, spike_times):
     um = pd.read_csv(OUTPUT_DIR / "unit_master_table.csv", index_col="unit_id")
+    structures = REGION_GROUPS.get(structure, [structure])
     sess = um[(um["ecephys_session_id"] == session_id)
-              & (um["structure_acronym"] == structure)]
+              & (um["structure_acronym"].isin(structures))]
     return [u for u in sess.index.tolist() if u in spike_times]
 
 
