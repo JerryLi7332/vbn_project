@@ -11,7 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-FIG_DIR = "/data/lishuhua/vbn_output/spacetime_figures_n36_pool50"
+FIG_DIR = "/data2/lishuhua/vbn_output/spacetime_figures_n36_pool50"
 CHANCE = {"identity": 0.125, "change": 0.5}
 TARGET_PNG = f"{FIG_DIR}/cohort_summary_20261120_0438.png"  # 覆盖对象
 

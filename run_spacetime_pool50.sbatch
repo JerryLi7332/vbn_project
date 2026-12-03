@@ -14,19 +14,20 @@
 #   被杀后直接重新 sbatch（断点续跑）。
 # ============================================================
 #SBATCH --job-name=vbn_pool50
-#SBATCH --partition=debug
+#SBATCH --partition=gpu5090        # 新集群分区（纯CPU任务不申请GPU）
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
 #SBATCH --time=24:00:00
-#SBATCH --output=/data/lishuhua/vbn_output/logs/pool50_%j.out
-#SBATCH --error=/data/lishuhua/vbn_output/logs/pool50_%j.err
+#SBATCH --output=/data2/lishuhua/vbn_output/logs/pool50_%j.out
+#SBATCH --error=/data2/lishuhua/vbn_output/logs/pool50_%j.err
 
 echo "=== job $SLURM_JOB_ID started at $(date) on $(hostname) ==="
-cd /home/lishuhua/vbn_project || exit 1
+cd /data3/users/lishuhua/vbn_project || exit 1
 
-source "$HOME/miniconda3/etc/profile.d/conda.sh" || exit 1
+module load miniforge
+source "$(conda info --base)/etc/profile.d/conda.sh" || exit 1
 conda activate vbn || exit 1
 
 export MPLBACKEND=Agg
@@ -44,6 +45,6 @@ python -u spacetime_decoding.py
 status=$?
 echo "=== pool50 decoding finished at $(date), exit code: $status ==="
 
-ls -la /data/lishuhua/vbn_output/spacetime_figures_n36_pool50/ 2>&1
+ls -la /data2/lishuhua/vbn_output/spacetime_figures_n36_pool50/ 2>&1
 
 exit $status

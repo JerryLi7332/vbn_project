@@ -6,7 +6,7 @@
   3. 确认目标 session 的元信息行存在、其 nwb 文件在磁盘上存在
 
 成功标准：全部打印 PASS，脚本退出码 0。
-副作用：仅创建空的 /data/lishuhua/vbn_output/session_cache/ 目录。
+副作用：仅创建空的 /data2/lishuhua/vbn_output/session_cache/ 目录。
 """
 
 from pathlib import Path

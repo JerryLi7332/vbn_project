@@ -1,5 +1,5 @@
 """解码管线示意图（PPT/笔记用）：spacetime_decoding 的完整流程。
-输出: /home/lishuhua/vbn_project/notes/decoder_pipeline_schematic.png
+输出: /data3/users/lishuhua/vbn_project/notes/decoder_pipeline_schematic.png
 """
 import matplotlib
 matplotlib.use("Agg")
@@ -92,6 +92,6 @@ ax.text(50, 6.5,
 
 fig.suptitle("Spacetime decoding pipeline (one brain region, one session)",
              fontsize=14)
-fig.savefig("/home/lishuhua/vbn_project/notes/decoder_pipeline_schematic.png",
+fig.savefig("/data3/users/lishuhua/vbn_project/notes/decoder_pipeline_schematic.png",
             dpi=200, bbox_inches="tight")
 print("saved")

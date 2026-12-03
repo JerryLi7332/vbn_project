@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-RM_DIR = "/data/lishuhua/vbn_output/spacetime_figures_ratematch"
+RM_DIR = "/data2/lishuhua/vbn_output/spacetime_figures_ratematch"
 curves = pd.read_csv(f"{RM_DIR}/cohort_ratematch_curves_20261110_1400.csv")
 onsets = pd.read_csv(f"{RM_DIR}/cohort_ratematch_onsets_20261110_1400.csv")
 

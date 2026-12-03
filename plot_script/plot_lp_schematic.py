@@ -1,5 +1,5 @@
 """LP vs LGd 示意图（PPT 用）：解剖环路 + 率匹配后的"率/信息解离"。
-输出: /data/lishuhua/vbn_output/spacetime_figures/lp_vs_lgd_schematic.png
+输出: /data2/lishuhua/vbn_output/spacetime_figures/lp_vs_lgd_schematic.png
 """
 import matplotlib
 matplotlib.use("Agg")
@@ -89,6 +89,6 @@ ax2.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=8.5)
 
 fig.suptitle("Change signal in thalamus: LP > LGd, independent of firing rate "
              "(n=14, rate-matched)", fontsize=13, y=0.99)
-fig.savefig("/data/lishuhua/vbn_output/spacetime_figures/lp_vs_lgd_schematic.png",
+fig.savefig("/data2/lishuhua/vbn_output/spacetime_figures/lp_vs_lgd_schematic.png",
             dpi=200, bbox_inches="tight")
 print("saved")

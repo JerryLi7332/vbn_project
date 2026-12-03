@@ -10,7 +10,7 @@
 import numpy as np
 import pandas as pd
 
-TABLE = "/data/lishuhua/vbn_output/unit_master_table.csv"
+TABLE = "/data2/lishuhua/vbn_output/unit_master_table.csv"
 SESSIONS = [1119946360, 1099598937, 1065449881, 1055221968, 1067588044,
             1062755779, 1081090969, 1120251466, 1104297538, 1081431006,
             1044594870, 1065908084, 1117148442, 1109889304]

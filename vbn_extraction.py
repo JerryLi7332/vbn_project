@@ -12,7 +12,7 @@ VBN (Visual Behavior Neuropixels) 数据提取与本地缓存 pipeline。
 使用前必须确认/修改的地方
 --------------------------------------------------------------------
 1. 服务器路径（下方 PART 0）：CACHE_ROOT 指向 /data2 上的 VBN 只读缓存，
-   OUTPUT_DIR 指向 /data/lishuhua 下的可写输出目录，均已按本服务器配好，
+   OUTPUT_DIR 指向 /data2/lishuhua 下的可写输出目录，均已按本服务器配好，
    一般无需再改。
 2. CONFIG 字典（下方 PART 0）：控制提取哪些 session / 哪些脑区 / 用什么质量阈值。
    - manual_session_ids：留 None 走自动筛选；填一个 session_id 列表则只提取这几个，
@@ -74,12 +74,14 @@ warnings.filterwarnings("ignore", category=RuntimeWarning)
 # ------------------------------------------------------------
 # 服务器路径配置：
 #   CACHE_ROOT —— /data2 上的 VBN 原始数据缓存根（只读，禁止写入）
-#   OUTPUT_DIR —— /data/lishuhua 下的提取结果输出根（可写）
+#   OUTPUT_DIR —— /data2/lishuhua 下的提取结果输出根（可写）
 # ------------------------------------------------------------
+# TODO(集群迁移): 新集群 /data2 上暂无此数据；原数据仍在 cccl1:/local_data2/guozhang/DATA/allen_vbn_cache，
+# 待管理员迁移到共享目录后更新 CACHE_ROOT。
 CACHE_ROOT = Path("/data2/guozhang/DATA/allen_vbn_cache")
 
 CACHE_DIR = CACHE_ROOT   # 原始S3/NWB数据 (只读，不要在这里写东西)
-OUTPUT_DIR = Path("/data/lishuhua/vbn_output")  # 提取结果 (csv/h5/图都存这里，体积会比较大)
+OUTPUT_DIR = Path("/data2/lishuhua/vbn_output")  # 提取结果 (csv/h5/图都存这里，体积会比较大)
 SESSION_CACHE_DIR = OUTPUT_DIR / "session_cache"
 
 VERSION_DIR = CACHE_DIR / "visual-behavior-neuropixels-0.5.0"
@@ -160,22 +162,25 @@ CONFIG["lfp_target_structures"] = ["VISp", "VISl", "VISal",
                                             # 否则数据量会非常大
 
 # 提前校验路径，避免数据盘没挂好时在后面某个随机的文件读取步骤才报错。
-if not CACHE_ROOT.exists():
-    raise FileNotFoundError(
-        f"找不到 {CACHE_ROOT} —— /data2 上的 VBN 缓存目录不可达，"
-        f"确认数据盘已挂载、路径属主是 guozhang。"
-    )
-if not CACHE_DIR.exists():
-    raise FileNotFoundError(
-        f"找不到原始数据目录 {CACHE_DIR}。检查 allen_vbn_cache 这一层目录名是否正确。"
-    )
-if not METADATA_DIR.exists() or not RAW_SESSIONS_DIR.exists():
-    raise FileNotFoundError(
-        f"路径基本对，但下面这两层没找到：\n"
-        f"  {METADATA_DIR} (存在: {METADATA_DIR.exists()})\n"
-        f"  {RAW_SESSIONS_DIR} (存在: {RAW_SESSIONS_DIR.exists()})\n"
-        f"  用 ls 确认版本目录名是否还是 visual-behavior-neuropixels-0.5.0。"
-    )
+# 只做下游分析时（基于已有 session_cache）不依赖原始数据，因此不在 import 时
+# 强制校验，改为在真正执行提取（__main__）时调用。
+def require_cache_dirs():
+    if not CACHE_ROOT.exists():
+        raise FileNotFoundError(
+            f"找不到 {CACHE_ROOT} —— /data2 上的 VBN 缓存目录不可达，"
+            f"确认数据盘已挂载、路径属主是 guozhang。"
+        )
+    if not CACHE_DIR.exists():
+        raise FileNotFoundError(
+            f"找不到原始数据目录 {CACHE_DIR}。检查 allen_vbn_cache 这一层目录名是否正确。"
+        )
+    if not METADATA_DIR.exists() or not RAW_SESSIONS_DIR.exists():
+        raise FileNotFoundError(
+            f"路径基本对，但下面这两层没找到：\n"
+            f"  {METADATA_DIR} (存在: {METADATA_DIR.exists()})\n"
+            f"  {RAW_SESSIONS_DIR} (存在: {RAW_SESSIONS_DIR.exists()})\n"
+            f"  用 ls 确认版本目录名是否还是 visual-behavior-neuropixels-0.5.0。"
+        )
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 SESSION_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1108,4 +1113,5 @@ def fano_factor(spike_times, trial_windows):
 # ```
 
 if __name__ == "__main__":
+    require_cache_dirs()
     run_extraction_pipeline()

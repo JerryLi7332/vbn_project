@@ -15,10 +15,10 @@ import numpy as np
 import pandas as pd
 
 import sys
-sys.path.insert(0, "/home/lishuhua/vbn_project")
+sys.path.insert(0, "/data3/users/lishuhua/vbn_project")
 from spacetime_decoding import onset_latency
 
-FIG_DIR = "/data/lishuhua/vbn_output/spacetime_figures_n36"
+FIG_DIR = "/data2/lishuhua/vbn_output/spacetime_figures_n36"
 REGION_ORDER = ["LGd", "LP", "VISp", "VISl", "VISrl", "VISal", "VISam", "VISpm",
                 "CA1", "CA3", "DG"]
 CHANCE = {"identity": 0.125, "change": 0.5}

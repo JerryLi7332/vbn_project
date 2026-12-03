@@ -13,8 +13,8 @@ import pandas as pd
 from scipy.stats import mannwhitneyu
 
 FIG_DIR = os.environ.get("SPACETIME_FIGDIR",
-                         "/data/lishuhua/vbn_output/spacetime_figures")
-MANIFEST = "/data/lishuhua/vbn_output/session_manifest.csv"
+                         "/data2/lishuhua/vbn_output/spacetime_figures")
+MANIFEST = "/data2/lishuhua/vbn_output/session_manifest.csv"
 LATE_RANGE = (120.0, 250.0)
 
 manifest = pd.read_csv(MANIFEST)
