@@ -84,6 +84,12 @@ MIN_TRIALS_PER_CLASS = 20   # 变化解码每个类别的最少 trial 数
 LICK_LATENCY_MIN = 0.100    # 与既有分析同口径的舔水污染排除
 
 FIG_DIR = OUTPUT_DIR / os.environ.get("SPACETIME_OUTDIR", "spacetime_figures")
+
+# 时间窗模式：sliding（默认，20ms 滑窗/10ms 步长）或 cumulative
+# （累计窗：0-10, 0-20, …, 0-250ms，Bennett 口径）
+WINDOW_MODE = os.environ.get("SPACETIME_WINDOW_MODE", "sliding")
+BASELINE_WIN = 0.050          # 刺激前基线窗（s）：累计窗模式下，
+                              # 逐神经元逐试次减去该窗内的平均活动
 RANDOM_STATE = 42
 
 
@@ -126,18 +132,43 @@ def window_centers():
     return starts, starts + WINDOW / 2
 
 
+def window_ends():
+    """累计窗模式的时间点：10ms 分箱，0-10, 0-20, …, 0-250ms。
+    返回各累计窗的右端点（s）。"""
+    return np.arange(WINDOW_STEP, T_MAX + 1e-9, WINDOW_STEP)
+
+
 def build_count_tensor(spike_times, unit_ids, event_times):
-    """对每个窗口 [t0+start, t0+start+WINDOW) 统计每个神经元的 spike 数。
+    """sliding：对每个窗口 [t0+start, t0+start+WINDOW) 统计 spike 数。
+    cumulative：对每个累计窗 [t0, t0+end) 统计 spike 数，再逐试次
+    减去刺激前 50ms 窗的基线活动（expected_baseline = end × 基线率）。
+    基线口径说明：Bennett 原文未明确基线是逐试次还是试次平均、
+    是否逐窗重估；此处取逐试次、固定基线（所有累计窗共用同一
+    刺激前窗），与 PSTH/调制指数方法的"刺激前 50ms 平均活动"一致。
     返回 (n_windows, n_trials, n_units)。searchsorted 一次性向量化。"""
-    starts, _ = window_centers()
-    n_w, n_t = len(starts), len(event_times)
+    n_t = len(event_times)
+    if WINDOW_MODE == "cumulative":
+        ends = window_ends()
+        n_w = len(ends)
+    else:
+        starts, _ = window_centers()
+        n_w = len(starts)
     X = np.zeros((n_w, n_t, len(unit_ids)))
     for j, uid in enumerate(unit_ids):
         st = spike_times[uid]
-        t0 = event_times[None, :] + starts[:, None]          # (n_w, n_t)
-        lo = np.searchsorted(st, t0.ravel()).reshape(n_w, n_t)
-        hi = np.searchsorted(st, (t0 + WINDOW).ravel()).reshape(n_w, n_t)
-        X[:, :, j] = hi - lo
+        t0 = event_times[None, :]                       # (1, n_t)
+        lo = np.searchsorted(st, np.repeat(t0, n_w, axis=0).ravel()).reshape(n_w, n_t)
+        if WINDOW_MODE == "cumulative":
+            hi = np.searchsorted(st, (t0 + ends[:, None]).ravel()).reshape(n_w, n_t)
+            X[:, :, j] = hi - lo
+            bl = np.searchsorted(st, (t0 - BASELINE_WIN).ravel()).reshape(1, n_t)
+            base_rate = (lo[0] - bl[0]) / BASELINE_WIN  # 每试次基线率
+            X[:, :, j] -= ends[:, None] * base_rate[None, :]
+        else:
+            t0w = event_times[None, :] + starts[:, None]  # (n_w, n_t)
+            lo = np.searchsorted(st, t0w.ravel()).reshape(n_w, n_t)
+            hi = np.searchsorted(st, (t0w + WINDOW).ravel()).reshape(n_w, n_t)
+            X[:, :, j] = hi - lo
     return X
 
 
@@ -201,7 +232,10 @@ def run_single_session(session_id=SESSION_ID, regions=PROTO_REGIONS, save_fig=Tr
     spike_times = cache["spike_times"]
     trials = load_filtered_trials(cache)
     event_times = trials["start_time"].values
-    _, centers = window_centers()
+    if WINDOW_MODE == "cumulative":
+        centers = window_ends()      # 时间轴取累计窗右端点
+    else:
+        _, centers = window_centers()
     rng = np.random.default_rng(RANDOM_STATE)
 
     # 两类解码标签
@@ -311,6 +345,22 @@ def onset_latency(sub, min_consecutive=2):
     return np.nan
 
 
+def halfmax_latency(sub):
+    """half-max 潜伏期（Bennett 口径）：阈值 = 峰值 acc 的一半，
+    首次单窗 acc >= 阈值的时间（ms）。累计窗信息量单调递增，
+    不要求连续窗；滑窗模式如需防抖动可另议。峰值 <= 0 或
+    无窗口达标返回 NaN。"""
+    sub = sub.sort_values("t_ms")
+    acc = sub["acc"].values
+    t = sub["t_ms"].values
+    peak = np.nanmax(acc) if len(acc) else np.nan
+    if not np.isfinite(peak) or peak <= 0:
+        return np.nan
+    thr = 0.5 * peak
+    hit = np.where(acc >= thr)[0]
+    return t[hit[0]] if len(hit) else np.nan
+
+
 def run_cohort(session_ids=None, regions=PROTO_REGIONS):
     """逐 session 跑原型管线（不再逐 session 出图，避免小文件刷屏），
     汇总曲线长表 + 起跳潜伏期表 + 队列图。"""
@@ -344,9 +394,12 @@ def run_cohort(session_ids=None, regions=PROTO_REGIONS):
     df_all = pd.concat(dfs, ignore_index=True)
 
     lat_rows = []
+    lat_fn = halfmax_latency if WINDOW_MODE == "cumulative" else onset_latency
     for (sid, region, target), sub in df_all.groupby(["session_id", "region", "target"]):
         lat_rows.append(dict(session_id=sid, region=region, target=target,
-                             onset_ms=onset_latency(sub),
+                             onset_ms=lat_fn(sub),
+                             latency_method=("halfmax" if WINDOW_MODE == "cumulative"
+                                             else "onset2"),
                              peak_acc=sub["acc"].max(),
                              peak_ms=sub.loc[sub["acc"].idxmax(), "t_ms"]))
     lat = pd.DataFrame(lat_rows)
@@ -377,7 +430,8 @@ def _print_cohort_stats(lat):
 
 
 def plot_cohort(lat, df_all, tag):
-    """四联图：(上) 各脑区 session 中位曲线；(下) 起跳潜伏期分布。"""
+    """四联图：(上) 各脑区 session 中位曲线；(下) 起跳潜伏期分布。
+    change 面板叠加 hit 试次反应时（RT）的跨 session 中位线。"""
     fig, axes = plt.subplots(2, 2, figsize=(13, 9))
     for j, (target, chance) in enumerate([("identity", 0.125), ("change", 0.5)]):
         ax = axes[0, j]
@@ -397,11 +451,36 @@ def plot_cohort(lat, df_all, tag):
         ax.boxplot(data, tick_labels=regions, showfliers=True)
         ax.set_ylabel("onset latency (ms)")
         ax.set_title(f"{target}: onset latency by region")
+
+    rt_med = hit_rt_median(df_all["session_id"].unique())
+    if rt_med is not None:
+        ax = axes[0, 1]
+        ax.axvline(rt_med, color="k", ls="-.", lw=1.5,
+                   label=f"hit RT median ({rt_med:.0f}ms)")
+        ax.legend()
     fig.tight_layout()
     out = FIG_DIR / f"cohort_summary_{tag}.png"
     fig.savefig(out, dpi=150)
     plt.close(fig)
     print(f"已保存: {out}")
+
+
+def hit_rt_median(session_ids):
+    """跨 session 的 hit 试次反应时中位数（ms）。
+    hit = change 试次且 trial_response_time 有记录。"""
+    rts = []
+    for sid in session_ids:
+        try:
+            cache = load_session_cache(sid)
+            trials = load_filtered_trials(cache)
+            hit = trials[trials["is_change"].astype(bool)
+                         & trials["trial_response_time"].notna()]
+            rt = (hit["trial_response_time"] - hit["start_time"]) * 1000
+            rts.append(rt.median())
+        except Exception:
+            continue
+    rts = pd.Series(rts).dropna()
+    return float(rts.median()) if len(rts) else None
 
 
 # ============================================================
