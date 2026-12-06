@@ -345,18 +345,21 @@ def onset_latency(sub, min_consecutive=2):
     return np.nan
 
 
-def halfmax_latency(sub):
-    """half-max 潜伏期（Bennett 口径）：阈值 = 峰值 acc 的一半，
-    首次单窗 acc >= 阈值的时间（ms）。累计窗信息量单调递增，
-    不要求连续窗；滑窗模式如需防抖动可另议。峰值 <= 0 或
-    无窗口达标返回 NaN。"""
+def halfmax_latency(sub, target):
+    """half-max 潜伏期（Bennett 口径）：latency = 上升段半峰值首次
+    达标的时间（ms）。threshold = floor + 0.5×(peak − floor)，
+    floor 取 chance（identity 0.125 / change 0.5）——地板之上才有
+    "上升"，原始 acc 直接取半峰值会因阈值沉到地板以下而退化。
+    累计窗信息量单调递增，按单窗判定，不要求连续窗。
+    不做质控，保留所有 session；峰值不超过 floor 时记 NaN。"""
+    floor = 0.125 if target == "identity" else 0.5
     sub = sub.sort_values("t_ms")
     acc = sub["acc"].values
     t = sub["t_ms"].values
     peak = np.nanmax(acc) if len(acc) else np.nan
-    if not np.isfinite(peak) or peak <= 0:
+    if not np.isfinite(peak) or peak <= floor:
         return np.nan
-    thr = 0.5 * peak
+    thr = floor + 0.5 * (peak - floor)
     hit = np.where(acc >= thr)[0]
     return t[hit[0]] if len(hit) else np.nan
 
@@ -394,12 +397,18 @@ def run_cohort(session_ids=None, regions=PROTO_REGIONS):
     df_all = pd.concat(dfs, ignore_index=True)
 
     lat_rows = []
-    lat_fn = halfmax_latency if WINDOW_MODE == "cumulative" else onset_latency
+    if WINDOW_MODE == "cumulative":
+        def lat_fn(sub, target):
+            return halfmax_latency(sub, target)
+        lat_method = "halfmax"
+    else:
+        def lat_fn(sub, target):
+            return onset_latency(sub)
+        lat_method = "onset2"
     for (sid, region, target), sub in df_all.groupby(["session_id", "region", "target"]):
         lat_rows.append(dict(session_id=sid, region=region, target=target,
-                             onset_ms=lat_fn(sub),
-                             latency_method=("halfmax" if WINDOW_MODE == "cumulative"
-                                             else "onset2"),
+                             onset_ms=lat_fn(sub, target),
+                             latency_method=lat_method,
                              peak_acc=sub["acc"].max(),
                              peak_ms=sub.loc[sub["acc"].idxmax(), "t_ms"]))
     lat = pd.DataFrame(lat_rows)
