@@ -88,6 +88,11 @@ FIG_DIR = OUTPUT_DIR / os.environ.get("SPACETIME_OUTDIR", "spacetime_figures")
 # 时间窗模式：sliding（默认，20ms 滑窗/10ms 步长）或 cumulative
 # （累计窗：0-10, 0-20, …, 0-250ms，Bennett 口径）
 WINDOW_MODE = os.environ.get("SPACETIME_WINDOW_MODE", "sliding")
+# 基线扣除模式（仅 cumulative 模式生效）：
+#   subtract_trial（默认）：逐试次扣刺激前 50ms 基线率（Bennett 口径，现行行为）
+#   subtract_mean：扣跨试次平均基线率（检验逐试次估计噪声注入机制）
+#   none：不扣基线（分离"基线扣除"因子的对照组）
+BASELINE_MODE = os.environ.get("SPACETIME_BASELINE_MODE", "subtract_trial")
 BASELINE_WIN = 0.050          # 刺激前基线窗（s）：累计窗模式下，
                               # 逐神经元逐试次减去该窗内的平均活动
 RANDOM_STATE = 42
@@ -140,11 +145,15 @@ def window_ends():
 
 def build_count_tensor(spike_times, unit_ids, event_times):
     """sliding：对每个窗口 [t0+start, t0+start+WINDOW) 统计 spike 数。
-    cumulative：对每个累计窗 [t0, t0+end) 统计 spike 数，再逐试次
-    减去刺激前 50ms 窗的基线活动（expected_baseline = end × 基线率）。
+    cumulative：对每个累计窗 [t0, t0+end) 统计 spike 数，再按
+    BASELINE_MODE 扣除刺激前 50ms 窗的基线活动：
+      subtract_trial：逐试次减去 end × 该试次基线率（Bennett 口径，默认）
+      subtract_mean：逐试次减去 end × 跨试次平均基线率
+      none：不扣基线
     基线口径说明：Bennett 原文未明确基线是逐试次还是试次平均、
-    是否逐窗重估；此处取逐试次、固定基线（所有累计窗共用同一
-    刺激前窗），与 PSTH/调制指数方法的"刺激前 50ms 平均活动"一致。
+    是否逐窗重估；subtract_trial 与 PSTH/调制指数方法的"刺激前
+    50ms 平均活动"一致；subtract_mean / none 为排查"基线扣除
+    是否压制丘脑弱信号"的对照组（见 notes/丘脑change衰减排查）。
     返回 (n_windows, n_trials, n_units)。searchsorted 一次性向量化。"""
     n_t = len(event_times)
     if WINDOW_MODE == "cumulative":
@@ -161,9 +170,12 @@ def build_count_tensor(spike_times, unit_ids, event_times):
         if WINDOW_MODE == "cumulative":
             hi = np.searchsorted(st, (t0 + ends[:, None]).ravel()).reshape(n_w, n_t)
             X[:, :, j] = hi - lo
-            bl = np.searchsorted(st, (t0 - BASELINE_WIN).ravel()).reshape(1, n_t)
-            base_rate = (lo[0] - bl[0]) / BASELINE_WIN  # 每试次基线率
-            X[:, :, j] -= ends[:, None] * base_rate[None, :]
+            if BASELINE_MODE != "none":
+                bl = np.searchsorted(st, (t0 - BASELINE_WIN).ravel()).reshape(1, n_t)
+                base_rate = (lo[0] - bl[0]) / BASELINE_WIN  # 每试次基线率
+                if BASELINE_MODE == "subtract_mean":
+                    base_rate = np.full_like(base_rate, base_rate.mean())
+                X[:, :, j] -= ends[:, None] * base_rate[None, :]
         else:
             t0w = event_times[None, :] + starts[:, None]  # (n_w, n_t)
             lo = np.searchsorted(st, t0w.ravel()).reshape(n_w, n_t)
