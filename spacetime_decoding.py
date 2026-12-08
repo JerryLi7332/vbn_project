@@ -439,8 +439,11 @@ def _print_cohort_stats(lat):
 
 
 def plot_cohort(lat, df_all, tag):
-    """四联图：(上) 各脑区 session 中位曲线；(下) 起跳潜伏期分布。
-    change 面板叠加 hit 试次反应时（RT）的跨 session 中位线。"""
+    """四联图：(上) 各脑区 session 中位曲线；(下) 起跳潜伏期分布。"""
+    # t_ms 存在浮点尘埃（如 99.99999999999999 与 100.0 变体），
+    # groupby 前必须 round，否则同一时刻被拆成两组、曲线出现畸变
+    df_all = df_all.copy()
+    df_all["t_ms"] = df_all["t_ms"].round(3)
     fig, axes = plt.subplots(2, 2, figsize=(13, 9))
     for j, (target, chance) in enumerate([("identity", 0.125), ("change", 0.5)]):
         ax = axes[0, j]
@@ -449,6 +452,7 @@ def plot_cohort(lat, df_all, tag):
             med = sub.groupby("t_ms")["acc"].median()
             ax.plot(med.index, med.values, lw=2, label=region)
         ax.axhline(chance, color="gray", ls="--", lw=1)
+        ax.set_xlim(0, T_MAX * 1000)
         ax.set_xlabel("time (ms)"); ax.set_ylabel("median accuracy")
         ax.set_title(f"{target}: cross-session median curves")
         ax.legend()
@@ -461,12 +465,6 @@ def plot_cohort(lat, df_all, tag):
         ax.set_ylabel("onset latency (ms)")
         ax.set_title(f"{target}: onset latency by region")
 
-    rt_med = hit_rt_median(df_all["session_id"].unique())
-    if rt_med is not None:
-        ax = axes[0, 1]
-        ax.axvline(rt_med, color="k", ls="-.", lw=1.5,
-                   label=f"hit RT median ({rt_med:.0f}ms)")
-        ax.legend()
     fig.tight_layout()
     out = FIG_DIR / f"cohort_summary_{tag}.png"
     fig.savefig(out, dpi=150)
@@ -475,7 +473,8 @@ def plot_cohort(lat, df_all, tag):
 
 
 def hit_rt_median(session_ids):
-    """跨 session 的 hit 试次反应时中位数（ms）。
+    """跨 session 的 hit 试次反应时中位数（ms）。当前未使用
+    （plot_cohort 不再叠加 RT 线），保留以备后续行为分析复用。
     hit = change 试次且 trial_response_time 有记录。"""
     rts = []
     for sid in session_ids:
