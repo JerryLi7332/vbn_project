@@ -451,12 +451,28 @@ def _print_cohort_stats(lat):
 
 
 def plot_cohort(lat, df_all, tag):
-    """四联图：(上) 各脑区 session 中位曲线；(下) 起跳潜伏期分布。"""
+    """四联图：(上) 各脑区 session 中位曲线；(下) 潜伏期分布。"""
     # t_ms 存在浮点尘埃（如 99.99999999999999 与 100.0 变体），
     # groupby 前必须 round，否则同一时刻被拆成两组、曲线出现畸变
     df_all = df_all.copy()
     df_all["t_ms"] = df_all["t_ms"].round(3)
+    # latency 指标随模式不同（halfmax / onset2），标注跟随 latency_method，
+    # 避免图上文案与实际指标不符
+    method = (lat["latency_method"].iloc[0]
+              if "latency_method" in lat.columns and len(lat) else "onset")
+    lat_label = {"halfmax": "half-max latency (ms)",
+                 "onset2": "onset latency (ms)"}.get(method, f"{method} latency (ms)")
+    # 总标题标明实验配置，使图脱离文件名也能识别
+    n_sess = df_all["session_id"].nunique()
+    if WINDOW_MODE == "cumulative":
+        bl = {"subtract_trial": "baseline-subtracted (per-trial)",
+              "subtract_mean": "baseline-subtracted (trial-mean)",
+              "none": "no baseline subtraction"}.get(BASELINE_MODE, BASELINE_MODE)
+        win_desc = f"cumulative windows, {bl}"
+    else:
+        win_desc = "sliding windows (20ms/10ms step)"
     fig, axes = plt.subplots(2, 2, figsize=(13, 9))
+    fig.suptitle(f"n={n_sess} {win_desc}, latency={method}", fontsize=13)
     for j, (target, chance) in enumerate([("identity", 0.125), ("change", 0.5)]):
         ax = axes[0, j]
         sub_all = df_all[df_all["target"] == target]
@@ -474,8 +490,8 @@ def plot_cohort(lat, df_all, tag):
         regions = sorted(sub["region"].unique())
         data = [sub[sub["region"] == r]["onset_ms"].dropna().values for r in regions]
         ax.boxplot(data, tick_labels=regions, showfliers=True)
-        ax.set_ylabel("onset latency (ms)")
-        ax.set_title(f"{target}: onset latency by region")
+        ax.set_ylabel(lat_label)
+        ax.set_title(f"{target}: {method} latency by region")
 
     fig.tight_layout()
     out = FIG_DIR / f"cohort_summary_{tag}.png"
