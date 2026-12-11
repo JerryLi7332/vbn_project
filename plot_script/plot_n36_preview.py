@@ -1,9 +1,9 @@
 """n=36 扩样的中途预览图（21/36 session）：仿 cohort_summary 版式。
 
-读取 spacetime_figures_n36/ 下现有 per-session 曲线，画：
+读取 spacetime_figures_n36_slide/ 下现有 per-session 曲线，画：
   左上 identity 中位曲线 / 右上 change 中位曲线
   左下 identity 起跳箱线图 / 右下 change 起跳箱线图
-输出 spacetime_figures_n36/preview_<tag>.png（非最终产物，最终由管线自动出 cohort_summary）
+输出 spacetime_figures_n36_slide/preview_<tag>.png（非最终产物，最终由管线自动出 cohort_summary）
 """
 import glob
 from datetime import datetime
@@ -18,7 +18,7 @@ import sys
 sys.path.insert(0, "/data3/users/lishuhua/vbn_project")
 from spacetime_decoding import onset_latency
 
-FIG_DIR = "/data2/lishuhua/vbn_output/spacetime_figures_n36"
+FIG_DIR = "/data2/lishuhua/vbn_output/spacetime_figures_n36_slide"
 REGION_ORDER = ["LGd", "LP", "VISp", "VISl", "VISrl", "VISal", "VISam", "VISpm",
                 "CA1", "CA3", "DG"]
 CHANCE = {"identity": 0.125, "change": 0.5}

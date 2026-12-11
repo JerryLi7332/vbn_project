@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 FIG_DIR = os.environ.get("SPACETIME_FIGDIR",
-                         "/data2/lishuhua/vbn_output/spacetime_figures_n36")
+                         "/data2/lishuhua/vbn_output/spacetime_figures_n36_slide")
 MANIFEST = "/data2/lishuhua/vbn_output/session_manifest.csv"
 
 REGION_ORDER = ["LGd", "LP", "VISp", "VISl", "VISrl", "VISal", "VISam", "VISpm",
