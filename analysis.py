@@ -1324,6 +1324,10 @@ def build_session_features(session_id, structures=DEFAULT_STRUCTURES,
         "early": early,
         "late": late,
         "is_change": trials["is_change"].values.astype(bool),
+        "is_repeat": (trials["image_name"].values
+                      == trials["previous_image_name"].values)
+                     if "previous_image_name" in trials.columns
+                     else np.zeros(len(trials), dtype=bool),
         "image_id": trials["image_id"].values if "image_id" in trials.columns
                      else trials["image_name"].values,
         "unit_ids": unit_ids,
