@@ -88,13 +88,16 @@ FIG_DIR = OUTPUT_DIR / os.environ.get("SPACETIME_OUTDIR", "spacetime_figures")
 # 时间窗模式：sliding（默认，20ms 滑窗/10ms 步长）或 cumulative
 # （累计窗：0-10, 0-20, …, 0-250ms，Bennett 口径）
 WINDOW_MODE = os.environ.get("SPACETIME_WINDOW_MODE", "sliding")
-# 基线扣除模式（仅 cumulative 模式生效）：
-#   subtract_trial（默认）：逐试次扣刺激前 50ms 基线率（Bennett 口径，现行行为）
+# 基线扣除模式：
+#   subtract_trial：逐试次扣刺激前 50ms 基线率（Bennett 口径）
 #   subtract_mean：扣跨试次平均基线率（检验逐试次估计噪声注入机制）
-#   none：不扣基线（分离"基线扣除"因子的对照组）
-BASELINE_MODE = os.environ.get("SPACETIME_BASELINE_MODE", "subtract_trial")
-BASELINE_WIN = 0.050          # 刺激前基线窗（s）：累计窗模式下，
-                              # 逐神经元逐试次减去该窗内的平均活动
+#   none：不扣基线
+# 默认值随窗口模式：cumulative 默认 subtract_trial（Bennett 口径，现行行为），
+# sliding 默认 none（保持历史滑窗行为不变）；显式设置环境变量可覆盖，
+# 如 sliding + subtract_trial 用于 2×2 析因对照的最后一格。
+_bm = os.environ.get("SPACETIME_BASELINE_MODE")
+BASELINE_MODE = _bm if _bm else ("subtract_trial" if WINDOW_MODE == "cumulative" else "none")
+BASELINE_WIN = 0.050          # 刺激前基线窗（s）：该窗内的平均活动作为基线
 RANDOM_STATE = 42
 
 
@@ -144,12 +147,11 @@ def window_ends():
 
 
 def build_count_tensor(spike_times, unit_ids, event_times):
-    """sliding：对每个窗口 [t0+start, t0+start+WINDOW) 统计 spike 数。
-    cumulative：对每个累计窗 [t0, t0+end) 统计 spike 数，再按
-    BASELINE_MODE 扣除刺激前 50ms 窗的基线活动：
-      subtract_trial：逐试次减去 end × 该试次基线率（Bennett 口径，默认）
-      subtract_mean：逐试次减去 end × 跨试次平均基线率
-      none：不扣基线
+    """对每个窗口统计 spike 数，再按 BASELINE_MODE 扣除刺激前 50ms 窗的
+    基线活动（扣除量 = 窗长 × 基线率，subtract_trial 逐试次 /
+    subtract_mean 用跨试次均值 / none 不扣）：
+      sliding：窗口 [t0+start, t0+start+WINDOW)，默认不扣（历史行为）；
+      cumulative：窗口 [t0, t0+end)，end = 10…250ms，默认逐试次扣。
     基线口径说明：Bennett 原文未明确基线是逐试次还是试次平均、
     是否逐窗重估；subtract_trial 与 PSTH/调制指数方法的"刺激前
     50ms 平均活动"一致；subtract_mean / none 为排查"基线扣除
@@ -181,6 +183,12 @@ def build_count_tensor(spike_times, unit_ids, event_times):
             lo = np.searchsorted(st, t0w.ravel()).reshape(n_w, n_t)
             hi = np.searchsorted(st, (t0w + WINDOW).ravel()).reshape(n_w, n_t)
             X[:, :, j] = hi - lo
+            if BASELINE_MODE != "none":
+                bl = np.searchsorted(st, (t0 - BASELINE_WIN).ravel()).reshape(1, n_t)
+                base_rate = (lo[0] - bl[0]) / BASELINE_WIN  # 每试次基线率
+                if BASELINE_MODE == "subtract_mean":
+                    base_rate = np.full_like(base_rate, base_rate.mean())
+                X[:, :, j] -= WINDOW * base_rate[None, :]
     return X
 
 
@@ -471,6 +479,11 @@ def plot_cohort(lat, df_all, tag):
         win_desc = f"cumulative windows, {bl}"
     else:
         win_desc = "sliding windows (20ms/10ms step)"
+        if BASELINE_MODE != "none":
+            bl = {"subtract_trial": "baseline-subtracted (per-trial)",
+                  "subtract_mean": "baseline-subtracted (trial-mean)"
+                  }.get(BASELINE_MODE, BASELINE_MODE)
+            win_desc += f", {bl}"
     fig, axes = plt.subplots(2, 2, figsize=(13, 9))
     fig.suptitle(f"n={n_sess} {win_desc}, latency={method}", fontsize=13)
     for j, (target, chance) in enumerate([("identity", 0.125), ("change", 0.5)]):
