@@ -1273,27 +1273,34 @@ def count_spikes_in_window(spike_times, event_times, window):
 
 
 def build_session_features(session_id, structures=DEFAULT_STRUCTURES,
-                            exclude_confounded=True, verbose=True):
+                            exclude_confounded=True, verbose=True,
+                            early_window=None, late_window=None):
     """
     Returns a dict with:
-      'early'   : (n_trials, n_neurons) spike-count matrix, EARLY_WINDOW
-      'late'    : (n_trials, n_neurons) spike-count matrix, LATE_WINDOW
+      'early'   : (n_trials, n_neurons) spike-count matrix, early_window
+      'late'    : (n_trials, n_neurons) spike-count matrix, late_window
       'is_change': (n_trials,) bool array
       'image_id': (n_trials,) array of current-image identity labels
       'unit_ids': list of neuron ids, same order as columns above
+    时间窗默认取模块级 EARLY_WINDOW/LATE_WINDOW（20-60/60-100ms），
+    可用参数覆盖以支持时间链外推（如 60-100→100-140ms）。
     Only uses real (non-omission) flashes. Trials whose response_latency
-    falls before the end of LATE_WINDOW are optionally excluded to avoid
-    lick/motor contamination of the 60-100 ms window (mirrors the
+    falls before the end of late_window are optionally excluded to avoid
+    lick/motor contamination of the late window (mirrors the
     get_miss_change_starts precedent from line C).
     """
+    if early_window is None:
+        early_window = EARLY_WINDOW
+    if late_window is None:
+        late_window = LATE_WINDOW
     structures = _as_structure_list(structures)
     trials = get_trial_table(session_id)
     trials = trials[~trials["is_omission"]].copy()
 
     if exclude_confounded:
-        # Exclude trials where a response occurred before LATE_WINDOW closes,
-        # so 60-100 ms activity cannot reflect licking/reward-related signals.
-        too_early_response = trials["response_latency"] < LATE_WINDOW[1]
+        # Exclude trials where a response occurred before late_window closes,
+        # so late-window activity cannot reflect licking/reward-related signals.
+        too_early_response = trials["response_latency"] < late_window[1]
         trials = trials[~too_early_response.fillna(False)]
 
     if len(trials) < 20:
@@ -1317,8 +1324,8 @@ def build_session_features(session_id, structures=DEFAULT_STRUCTURES,
     late = np.zeros((len(trials), len(unit_ids)))
     for j, uid in enumerate(unit_ids):
         st = spikes.get(uid, np.array([]))
-        early[:, j] = count_spikes_in_window(st, event_times, EARLY_WINDOW)
-        late[:, j] = count_spikes_in_window(st, event_times, LATE_WINDOW)
+        early[:, j] = count_spikes_in_window(st, event_times, early_window)
+        late[:, j] = count_spikes_in_window(st, event_times, late_window)
 
     return {
         "early": early,

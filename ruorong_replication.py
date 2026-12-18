@@ -18,7 +18,7 @@ ruorong_replication.py —— 类别平衡训练集下重复 Ruorong 的 20-60�
     identity 解码维持 Ruorong 原口径（全部 flash、8 类图像）作对照。
     permutation 检验只跑 change 组以控制耗时。
 
-输出（OUTPUT_DIR/ruorong_replication/）：
+输出（OUTPUT_DIR/ruorong_replication/{早窗}_{晚窗}ms 子目录/）：
     ruorong_replication_{tag}.csv     每行 = session × target 的各窗口准确率
     ruorong_replication_{tag}.png     change/identity 三联准确率对比图
 """
@@ -52,7 +52,19 @@ SESSIONS = ([int(s) for s in os.environ["RUORONG_SESSIONS"].split(",")]
 STRUCTURES = ["VISp"]           # 与 Ruorong 一致：V1 全部神经元，不抽样
 N_PERM_CHANGE = 50              # permutation null 次数（与 TEST 1 相同）
 MIN_TRIALS_PER_CLASS = 20       # 平衡后每类最少 trial 数，不足则跳过该 session
-OUT_DIR = OUTPUT_DIR / "ruorong_replication"
+
+# 时间窗（秒）由环境变量配置，支持时间链外推：
+# 默认 20-60→60-100ms（Ruorong 原口径）；
+# RUORONG_EARLY_MS="60,100" RUORONG_LATE_MS="100,140" 等覆盖。
+def _win(name, default):
+    v = os.environ.get(name)
+    return tuple(float(x) / 1000 for x in v.split(",")) if v else default
+
+EARLY_WIN = _win("RUORONG_EARLY_MS", (0.020, 0.060))
+LATE_WIN = _win("RUORONG_LATE_MS", (0.060, 0.100))
+WIN_TAG = (f"{int(EARLY_WIN[0]*1000)}-{int(EARLY_WIN[1]*1000)}"
+           f"_to_{int(LATE_WIN[0]*1000)}-{int(LATE_WIN[1]*1000)}")
+OUT_DIR = OUTPUT_DIR / "ruorong_replication" / WIN_TAG
 
 
 def _tag():
@@ -73,7 +85,9 @@ def extrapolation_table(early, late, labels):
 
 def run_session(session_id, rng):
     feat = build_session_features(session_id, structures=STRUCTURES,
-                                  verbose=False)
+                                  verbose=False,
+                                  early_window=EARLY_WIN,
+                                  late_window=LATE_WIN)
     if feat is None:
         return []
     rows = []
@@ -119,9 +133,11 @@ def run_session(session_id, rng):
 
 def plot_results(df, tag):
     fig, axes = plt.subplots(1, 2, figsize=(13, 5), sharey=True)
-    cols = [("acc_early", "early (20-60ms)"),
+    em = int(EARLY_WIN[0] * 1000), int(EARLY_WIN[1] * 1000)
+    lm = int(LATE_WIN[0] * 1000), int(LATE_WIN[1] * 1000)
+    cols = [("acc_early", f"early ({em[0]}-{em[1]}ms)"),
             ("acc_late_null", "late extrapolated (null)"),
-            ("acc_late_actual", "late (60-100ms)"),
+            ("acc_late_actual", f"late ({lm[0]}-{lm[1]}ms)"),
             ("acc_residual", "residual")]
     for ax, (target, chance) in zip(axes, [("identity", 0.125), ("change", 0.5)]):
         sub = df[df["target"] == target].set_index("session_id").sort_index()
@@ -136,7 +152,8 @@ def plot_results(df, tag):
         ax.set_ylabel("accuracy")
     axes[0].legend(fontsize=8)
     fig.suptitle(f"Ruorong extrapolation replication, balanced change set, "
-                 f"VISp all units, n={df['session_id'].nunique()}", fontsize=12)
+                 f"VISp all units, {WIN_TAG.replace('_to_', '→')}ms, "
+                 f"n={df['session_id'].nunique()}", fontsize=12)
     fig.tight_layout()
     out = OUT_DIR / f"ruorong_replication_{tag}.png"
     fig.savefig(out, dpi=150)
