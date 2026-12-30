@@ -81,6 +81,11 @@ DECODER = os.environ.get("SPACETIME_DECODER", "lda")
 MIN_UNITS = 10              # 脑区神经元少于此数则跳过
 MIN_TRIALS_PER_CLASS = 20   # 变化解码每个类别的最少 trial 数
 
+REGION_COLORS = {
+    "VISp": "#bcbd22", "LGd": "#d62728", "LP": "#9467bd",
+    "CA1": "#1f77b4", "CA3": "#ff7f0e", "DG": "#2ca02c",
+}
+
 LICK_LATENCY_MIN = 0.100    # 与既有分析同口径的舔水污染排除
 
 FIG_DIR = OUTPUT_DIR / os.environ.get("SPACETIME_OUTDIR", "spacetime_figures")
@@ -99,6 +104,8 @@ _bm = os.environ.get("SPACETIME_BASELINE_MODE")
 BASELINE_MODE = _bm if _bm else ("subtract_trial" if WINDOW_MODE == "cumulative" else "none")
 BASELINE_WIN = 0.050          # 刺激前基线窗（s）：该窗内的平均活动作为基线
 RANDOM_STATE = 42
+BALANCE_CHANGE = os.environ.get("SPACETIME_BALANCE_CHANGE", "0") == "1"
+TARGETS = os.environ.get("SPACETIME_TARGETS", "identity,change").split(",")
 
 
 # ============================================================
@@ -264,6 +271,14 @@ def run_single_session(session_id=SESSION_ID, regions=PROTO_REGIONS, save_fig=Tr
     is_repeat = (trials["image_name"].values
                  == trials["previous_image_name"].values)
     ch_mask = is_change | is_repeat
+    if BALANCE_CHANGE:
+        change_idx = np.where(is_change)[0]
+        repeat_idx = np.where(is_repeat)[0]
+        n_per_class = min(len(change_idx), len(repeat_idx))
+        if n_per_class:
+            ch_mask = np.zeros(len(trials), dtype=bool)
+            ch_mask[change_idx] = True
+            ch_mask[rng.choice(repeat_idx, n_per_class, replace=False)] = True
     y_change = is_change[ch_mask].astype(int)
     if min(np.bincount(y_change)) < MIN_TRIALS_PER_CLASS:
         print(f"[{session_id}] change/repeat trial 数不足，跳过变化解码")
@@ -277,18 +292,19 @@ def run_single_session(session_id=SESSION_ID, regions=PROTO_REGIONS, save_fig=Tr
             continue
         X = build_count_tensor(spike_times, unit_ids, event_times)
 
-        acc, null95, n_used, n_rep = decode_with_matched_n(
-            X, y_identity, accuracy_score, rng)
-        for w in range(len(centers)):
-            rows.append(dict(session_id=session_id, region=region,
-                             target="identity", t_ms=centers[w]*1000,
-                             acc=acc[w], null95=null95[w],
-                             n_units=n_used, n_repeats=n_rep))
-        print(f"[{session_id}] {region} identity: "
-              f"峰值 {acc.max():.3f} @ {centers[acc.argmax()]*1000:.0f}ms "
-              f"(chance=0.125)")
+        if "identity" in TARGETS:
+            acc, null95, n_used, n_rep = decode_with_matched_n(
+                X, y_identity, accuracy_score, rng)
+            for w in range(len(centers)):
+                rows.append(dict(session_id=session_id, region=region,
+                                 target="identity", t_ms=centers[w]*1000,
+                                 acc=acc[w], null95=null95[w],
+                                 n_units=n_used, n_repeats=n_rep))
+            print(f"[{session_id}] {region} identity: "
+                  f"峰值 {acc.max():.3f} @ {centers[acc.argmax()]*1000:.0f}ms "
+                  f"(chance=0.125)")
 
-        if y_change is not None:
+        if y_change is not None and "change" in TARGETS:
             acc, null95, n_used, n_rep = decode_with_matched_n(
                 X[:, ch_mask, :], y_change, balanced_accuracy_score, rng)
             for w in range(len(centers)):
@@ -489,6 +505,10 @@ def plot_cohort(lat, df_all, tag):
     for j, (target, chance) in enumerate([("identity", 0.125), ("change", 0.5)]):
         ax = axes[0, j]
         sub_all = df_all[df_all["target"] == target]
+        if not len(sub_all):
+            ax.axis("off")
+            axes[1, j].axis("off")
+            continue
         for region, sub in sub_all.groupby("region"):
             med = sub.groupby("t_ms")["acc"].median()
             ax.plot(med.index, med.values, lw=2, label=region)
