@@ -4,3 +4,6 @@ notes/
 # Python 字节码缓存
 __pycache__/
 *.pyc
+
+# 无关紧要的测试
+extra_test_1/
