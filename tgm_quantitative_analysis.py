@@ -14,10 +14,12 @@ from vbn_extraction import OUTPUT_DIR
 
 TGM_DIR = OUTPUT_DIR / os.environ.get(
     "TGM_DIR", "temporal_generalization_VISp_allunits")
-OUT_DIR = TGM_DIR / "quantitative_analysis"
+OUT_DIR = Path(os.environ["TGM_QUANT_OUTDIR"]) if os.environ.get(
+    "TGM_QUANT_OUTDIR") else TGM_DIR / "quantitative_analysis"
 # 早晚不对称使用 late→early 减去 early→late；正值表示晚训早测更强。
 ANCHORS = [(80, 150), (100, 150), (80, 110)]
 MIN_DIAG_ABOVE_CHANCE = {"identity": 0.02, "change": 0.02}
+MIN_DIAG_ABOVE_CHANCE_CURRENT = 0.02
 
 
 def normalized_matrix(matrix, chance):
@@ -72,11 +74,16 @@ def session_metrics(matrix, times, chance):
     offsets, best_times = best_train_offsets(matrix, times, chance)
     # 将矩阵按 test−train 时间差折叠，先在 session 内取均值，再做队列统计。
     lag_rows = []
-    for lag_idx in range(len(times)):
-        idx = np.arange(len(times) - lag_idx)
-        raw = matrix[idx, idx + lag_idx]
-        norm = ratio[idx, idx + lag_idx]
-        lag_rows.append(dict(lag_ms=times[lag_idx] - times[0],
+    for lag_idx in range(-len(times) + 1, len(times)):
+        if lag_idx >= 0:
+            train_idx = np.arange(len(times) - lag_idx)
+            test_idx = train_idx + lag_idx
+        else:
+            test_idx = np.arange(len(times) + lag_idx)
+            train_idx = test_idx - lag_idx
+        raw = matrix[train_idx, test_idx]
+        norm = ratio[train_idx, test_idx]
+        lag_rows.append(dict(lag_ms=lag_idx * 10.0,
                              raw=np.nanmean(raw), normalized=np.nanmean(norm),
                              n_raw=np.isfinite(raw).sum(),
                              n_normalized=np.isfinite(norm).sum()))
@@ -174,7 +181,9 @@ def plot_target(tables, target, chance):
 def main():
     global MIN_DIAG_ABOVE_CHANCE_CURRENT
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for target, chance in [("identity", 0.125), ("change", 0.5)]:
+    targets = os.environ.get("TGM_TARGETS", "identity,change").split(",")
+    for target in targets:
+        chance = {"identity": 0.125, "change": 0.5}[target]
         MIN_DIAG_ABOVE_CHANCE_CURRENT = MIN_DIAG_ABOVE_CHANCE[target]
         data = np.load(TGM_DIR / f"cohort_{target}_matrices.npz")
         matrices, times, session_ids = data["matrices"], data["times_ms"], data["session_ids"]

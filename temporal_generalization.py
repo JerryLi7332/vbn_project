@@ -70,6 +70,14 @@ def run_session(session_id):
     is_change = trials["is_change"].astype(bool).values
     is_repeat = trials["image_name"].values == trials["previous_image_name"].values
     mask = is_change | is_repeat
+    if os.environ.get("TG_BALANCE_CHANGE", "0") == "1":
+        rng = np.random.default_rng(RANDOM_STATE)
+        change_idx = np.where(is_change)[0]
+        repeat_idx = np.where(is_repeat)[0]
+        n_per_class = min(len(change_idx), len(repeat_idx))
+        mask = np.zeros(len(trials), dtype=bool)
+        mask[change_idx] = True
+        mask[rng.choice(repeat_idx, n_per_class, replace=False)] = True
     y = is_change[mask].astype(int)
     if min(np.bincount(y)) >= 20:
         result["change"] = generalization_matrix(
